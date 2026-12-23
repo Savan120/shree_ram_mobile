@@ -1,109 +1,123 @@
 {
-    "doctype": "DocType",
-    "name": "SRM Phone Movement",
-    "module": "Shree Ram Mobile",
-    "autoname": "hash",
-    "track_changes": 0,
-    "sort_field": "moved_on",
-    "sort_order": "DESC",
-    "field_order": [
-        "imei",
-        "movement",
-        "item",
-        "party",
-        "party_phone",
-        "amount",
-        "cost",
-        "moved_on",
-        "voucher_type",
-        "voucher_no",
-        "cancelled"
-    ],
-    "fields": [
-        {
-            "fieldname": "imei",
-            "fieldtype": "Link",
-            "label": "IMEI",
-            "options": "Serial No",
-            "reqd": 1,
-            "in_list_view": 1
-        },
-        {
-            "fieldname": "movement",
-            "fieldtype": "Select",
-            "label": "Movement",
-            "options": "IN\nOUT",
-            "reqd": 1,
-            "in_list_view": 1
-        },
-        {
-            "fieldname": "item",
-            "fieldtype": "Link",
-            "label": "Item",
-            "options": "Item",
-            "reqd": 1
-        },
-        {
-            "fieldname": "party",
-            "fieldtype": "Data",
-            "label": "Party"
-        },
-        {
-            "fieldname": "party_phone",
-            "fieldtype": "Data",
-            "label": "Party Phone"
-        },
-        {
-            "fieldname": "amount",
-            "fieldtype": "Currency",
-            "label": "Amount"
-        },
-        {
-            "fieldname": "cost",
-            "fieldtype": "Currency",
-            "label": "Cost",
-            "permlevel": 1
-        },
-        {
-            "fieldname": "moved_on",
-            "fieldtype": "Datetime",
-            "label": "Moved On",
-            "reqd": 1,
-            "in_list_view": 1
-        },
-        {
-            "fieldname": "voucher_type",
-            "fieldtype": "Link",
-            "label": "Voucher Type",
-            "options": "DocType",
-            "reqd": 1
-        },
-        {
-            "fieldname": "voucher_no",
-            "fieldtype": "Dynamic Link",
-            "label": "Voucher No",
-            "options": "voucher_type",
-            "reqd": 1
-        },
-        {
-            "fieldname": "cancelled",
-            "fieldtype": "Check",
-            "label": "Cancelled",
-            "default": "0"
-        }
-    ],
-    "permissions": [
-        {
-            "role": "System Manager",
-            "read": 1
-        },
-        {
-            "role": "Phone Shop Owner",
-            "read": 1
-        },
-        {
-            "role": "Phone Shop Staff",
-            "read": 1
-        }
-    ]
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-23 20:17:32.178185",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "imei",
+  "movement",
+  "item",
+  "cost",
+  "voucher_type",
+  "voucher_no",
+  "column_break_wbls",
+  "cancelled",
+  "party",
+  "party_phone",
+  "amount",
+  "moved_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "imei",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "IMEI",
+   "options": "Serial No",
+   "reqd": 1
+  },
+  {
+   "fieldname": "movement",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Movement",
+   "options": "IN\nOUT",
+   "reqd": 1
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item",
+   "reqd": 1
+  },
+  {
+   "fieldname": "party",
+   "fieldtype": "Data",
+   "label": "Party"
+  },
+  {
+   "fieldname": "party_phone",
+   "fieldtype": "Data",
+   "label": "Party Phone"
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "label": "Amount"
+  },
+  {
+   "fieldname": "cost",
+   "fieldtype": "Currency",
+   "label": "Cost",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "moved_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Moved On",
+   "reqd": 1
+  },
+  {
+   "fieldname": "voucher_type",
+   "fieldtype": "Link",
+   "label": "Voucher Type",
+   "options": "DocType",
+   "reqd": 1
+  },
+  {
+   "fieldname": "voucher_no",
+   "fieldtype": "Dynamic Link",
+   "label": "Voucher No",
+   "options": "voucher_type",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "cancelled",
+   "fieldtype": "Check",
+   "label": "Cancelled"
+  },
+  {
+   "fieldname": "column_break_wbls",
+   "fieldtype": "Column Break"
+  }
+ ],
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-23 20:22:48.012546",
+ "modified_by": "patelsavan6891@gmail.com",
+ "module": "Shree Ram Mobile",
+ "name": "SRM Phone Movement",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "role": "Phone Shop Owner"
+  },
+  {
+   "read": 1,
+   "role": "Phone Shop Staff"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "moved_on",
+ "sort_order": "DESC",
+ "states": []
 }
