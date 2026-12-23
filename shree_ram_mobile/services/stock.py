@@ -1,11 +1,12 @@
 import re
+from contextlib import contextmanager
 from urllib.parse import urlparse
 
 import frappe
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from frappe.utils import add_days, flt, now, nowdate
 
-from shree_ram_mobile.services.images import save_model_image, save_phone_photo
+from shree_ram_mobile.services.images import IMAGE_HOSTS, save_model_image, save_phone_photo
 from shree_ram_mobile.utils import bounded_int, clean_imei, clean_text, positive_amount
 
 IN_FIELDS = {
@@ -27,13 +28,35 @@ OUTSTANDING_PAYMENT_MODES = {"Finance", "Credit"}
 SALE_PAYMENT_MODES = PAID_PAYMENT_MODES | OUTSTANDING_PAYMENT_MODES
 
 
+@contextmanager
+def erpnext_access():
+    user = frappe.session.user
+
+    def switch(name):
+        frappe.session.user = name
+        frappe.local.role_permissions = {}
+        frappe.local.user_perms = None
+
+    switch("Administrator")
+    try:
+        yield user
+    finally:
+        switch(user)
+
+
 def stock_in_phone(data):
+    with erpnext_access() as user:
+        return _stock_in(data, user)
+
+
+def _stock_in(data, user):
     values = _validate_stock_in(data)
     settings = _settings()
     _validate_imei_availability(values.imei, values.imei2, values.model)
     item = _get_or_create_item(values, settings)
     photo = save_phone_photo(values.photo, values.imei) if values.photo else None
     invoice = _make_purchase_invoice(values, settings, item.name)
+    _set_invoice_owner("Purchase Invoice", invoice.name, user)
     serial = frappe.get_doc("Serial No", values.imei)
     serial_values = {
         "custom_imei_2": values.imei2,
@@ -68,6 +91,11 @@ def stock_in_phone(data):
 
 
 def stock_out_phone(data):
+    with erpnext_access() as user:
+        return _stock_out(data, user)
+
+
+def _stock_out(data, user):
     values = _validate_stock_out(data)
     settings = _settings()
     serial_name = _find_serial(values.imei)
@@ -83,6 +111,7 @@ def stock_out_phone(data):
         frappe.throw("This phone is already sold.")
     serial = locked[0]
     invoice = _make_sales_invoice(values, settings, serial.item_code, serial.name)
+    _set_invoice_owner("Sales Invoice", invoice.name, user)
     frappe.db.set_value(
         "Serial No",
         serial.name,
@@ -173,7 +202,7 @@ def _validate_stock_in(data):
     values.image_url = clean_text(values.image_url, "Image URL", 1000)
     if values.image_url:
         parsed = urlparse(values.image_url)
-        if parsed.scheme != "https" or parsed.hostname != "upload.wikimedia.org":
+        if parsed.scheme != "https" or parsed.hostname not in IMAGE_HOSTS:
             frappe.throw("The model photo website is not allowed.")
     return values
 
@@ -420,9 +449,39 @@ def _make_sales_invoice(values, settings, item_code, imei):
 
 def _get_or_create_party(doctype, party_name, mobile_no):
     name_field = "supplier_name" if doctype == "Supplier" else "customer_name"
-    party = frappe.db.get_value(doctype, {name_field: party_name}, "name")
-    if party:
+    mobile = _last_mobile_digits(mobile_no)
+    if not mobile:
+        party = frappe.db.get_value(doctype, {name_field: party_name}, "name")
+        if party:
+            return party
+        return _create_party(doctype, name_field, party_name, mobile_no)
+
+    if party := _find_party_by_mobile(doctype, name_field, party_name, mobile):
         return party
+    existing_name = frappe.db.exists(doctype, {name_field: party_name})
+    resolved_name = f"{party_name} {mobile[-4:]}" if existing_name else party_name
+    if party := _find_party_by_mobile(doctype, name_field, resolved_name, mobile):
+        return party
+    return _create_party(doctype, name_field, resolved_name, mobile_no)
+
+
+def _find_party_by_mobile(doctype, name_field, party_name, mobile):
+    parties = frappe.get_all(
+        doctype,
+        filters={name_field: party_name},
+        fields=["name", "mobile_no"],
+    )
+    return next(
+        (party.name for party in parties if _last_mobile_digits(party.mobile_no) == mobile),
+        None,
+    )
+
+
+def _last_mobile_digits(mobile_no):
+    return re.sub(r"\D", "", str(mobile_no or ""))[-10:]
+
+
+def _create_party(doctype, name_field, party_name, mobile_no):
     doc = frappe.get_doc(
         {
             "doctype": doctype,
@@ -433,6 +492,15 @@ def _get_or_create_party(doctype, party_name, mobile_no):
     )
     doc.insert(ignore_permissions=True)
     return doc.name
+
+
+def _set_invoice_owner(doctype, name, user):
+    frappe.db.set_value(
+        doctype,
+        name,
+        {"owner": user, "modified_by": user},
+        update_modified=False,
+    )
 
 
 def _add_movement(

@@ -4,6 +4,7 @@ from frappe.utils import add_days, getdate, nowdate
 from unittest.mock import patch
 
 from shree_ram_mobile import api
+from shree_ram_mobile.services.images import save_model_image
 from shree_ram_mobile.services.stock import stock_in_phone, stock_out_phone
 from shree_ram_mobile.tasks import send_credit_follow_up_emails
 
@@ -49,6 +50,63 @@ class TestStockAPI(IntegrationTestCase):
 		self.assertTrue(frappe.db.exists("Payment Entry Reference", {"reference_doctype": "Sales Invoice", "reference_name": invoice.name, "docstatus": 1}))
 		with self.assertRaises(frappe.ValidationError):
 			stock_out_phone(self._out_data(data["imei"], 11000, "UPI"))
+
+	def test_shop_staff_can_submit_stock_and_remains_logged_in(self):
+		user = "srm-stock-staff@example.com"
+		self._make_user(user, "Phone Shop Staff")
+		frappe.set_user(user)
+		data = self._in_data(10)
+		api.stock_in(data)
+		self.assertEqual(frappe.session.user, user)
+		purchase_invoice = frappe.db.get_value(
+			"Serial No", data["imei"], "custom_purchase_invoice"
+		)
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", purchase_invoice, "owner"), user)
+		api.stock_out(self._out_data(data["imei"], 11000, "Cash"))
+		self.assertEqual(frappe.session.user, user)
+		sales_invoice = frappe.db.get_value("Serial No", data["imei"], "custom_sales_invoice")
+		self.assertEqual(frappe.db.get_value("Sales Invoice", sales_invoice, "owner"), user)
+
+	def test_same_customer_name_uses_mobile_to_select_party(self):
+		invoices = []
+		for seed, mobile in ((11, "919900000001"), (12, "+91 99000 00002"), (13, "9900000001")):
+			data = self._in_data(seed)
+			stock_in_phone(data)
+			out = self._out_data(data["imei"], 11000, "Cash")
+			out["customer_phone"] = mobile
+			stock_out_phone(out)
+			invoices.append(frappe.db.get_value("Serial No", data["imei"], "custom_sales_invoice"))
+		customers = [frappe.db.get_value("Sales Invoice", name, "customer") for name in invoices]
+		self.assertNotEqual(customers[0], customers[1])
+		self.assertEqual(customers[0], customers[2])
+		self.assertEqual(
+			frappe.db.get_value("Customer", customers[1], "customer_name"), "Mehul 0002"
+		)
+
+	def test_wikimedia_thumbnail_host_is_accepted(self):
+		response = frappe._dict(headers={"content-length": "4"})
+		response.raise_for_status = lambda: None
+		response.iter_content = lambda size: iter((b"test",))
+		with (
+			patch("shree_ram_mobile.services.images.requests.get", return_value=response) as download,
+			patch("shree_ram_mobile.services.images._save_jpeg", return_value="/files/model.jpg"),
+		):
+			self.assertEqual(
+				save_model_image("https://thumb.wikimedia.org/phone.jpg", "Phone"),
+				"/files/model.jpg",
+			)
+			download.assert_called_once()
+		with self.assertRaises(frappe.ValidationError):
+			save_model_image("https://example.com/phone.jpg", "Phone")
+
+	def test_government_proof_never_appears_in_api_replies(self):
+		data = self._in_data(14)
+		stock_in_phone(data)
+		proof_number = "ABCDE1234F"
+		out_reply = api.stock_out(self._out_data(data["imei"], 11000, "Cash"))
+		replies = [out_reply, api.lookup(data["imei"]), api.phones(status="Sold"), api.movements()]
+		for reply in replies:
+			self.assertNotIn(proof_number, frappe.as_json(reply))
 
 	def test_buyback_profit_and_history(self):
 		data = self._in_data(3, purchase_price=8000)

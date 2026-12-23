@@ -10,6 +10,7 @@ from PIL import Image, ImageOps
 
 USER_AGENT = "ShreeRamMobile/1.0 (info@solufy.com)"
 MAX_BYTES = 8 * 1024 * 1024
+IMAGE_HOSTS = ("upload.wikimedia.org", "thumb.wikimedia.org")
 IGNORED_WORDS = {"apple", "5g", "4g", "phone", "smartphone", "gb"}
 
 
@@ -32,7 +33,7 @@ def save_model_image(url, item_code):
     if not url:
         return None
     parsed = urlparse(str(url))
-    if parsed.scheme != "https" or parsed.hostname != "upload.wikimedia.org":
+    if parsed.scheme != "https" or parsed.hostname not in IMAGE_HOSTS:
         frappe.throw("The model photo website is not allowed.")
     response = requests.get(
         url,
@@ -129,7 +130,7 @@ def _page_results(model, data, image_key, credit_template):
 
 
 def _ranked_row(model, title, url, credit):
-    if not url or urlparse(url).hostname != "upload.wikimedia.org":
+    if not url or urlparse(url).hostname not in IMAGE_HOSTS:
         return None
     model_words = _words(model)
     title_words = _words(title)
