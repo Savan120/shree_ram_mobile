@@ -9,8 +9,6 @@
   "item_group",
   "purchase_tax_template",
   "column_break_isty",
-  "supplier",
-  "customer",
   "sales_tax_template",
   "section_break_ruoy",
   "payment_accounts"
@@ -39,18 +37,6 @@
    "label": "Item Group",
    "options": "Item Group",
    "reqd": 1
-  },
-  {
-   "fieldname": "supplier",
-   "fieldtype": "Link",
-   "label": "Supplier",
-   "options": "Supplier"
-  },
-  {
-   "fieldname": "customer",
-   "fieldtype": "Link",
-   "label": "Customer",
-   "options": "Customer"
   },
   {
    "fieldname": "purchase_tax_template",

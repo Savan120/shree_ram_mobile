@@ -12,6 +12,7 @@ def before_install():
 
 def after_install():
 	create_custom_fields_for_app()
+	remove_obsolete_custom_fields()
 	configure_stock_settings()
 	create_master_data()
 	create_default_settings()
@@ -19,11 +20,13 @@ def after_install():
 
 def after_migrate():
 	create_custom_fields_for_app()
+	remove_obsolete_custom_fields()
 
 
 def before_tests():
 	create_roles()
 	create_custom_fields_for_app()
+	remove_obsolete_custom_fields()
 	configure_stock_settings()
 	create_master_data()
 	create_default_settings()
@@ -44,6 +47,19 @@ def create_custom_fields_for_app():
 	create_custom_fields(_custom_fields(), update=True)
 
 
+def remove_obsolete_custom_fields():
+	for doctype, fieldnames in {
+		"Purchase Invoice": ("custom_seller_name", "custom_seller_phone"),
+		"Sales Invoice": ("custom_walkin_name", "custom_walkin_phone"),
+	}.items():
+		for fieldname in fieldnames:
+			custom_field = frappe.db.get_value(
+				"Custom Field", {"dt": doctype, "fieldname": fieldname}, "name"
+			)
+			if custom_field:
+				frappe.delete_doc("Custom Field", custom_field, ignore_permissions=True)
+
+
 def configure_stock_settings():
 	settings = frappe.get_single("Stock Settings")
 	changed = False
@@ -58,10 +74,6 @@ def configure_stock_settings():
 def create_master_data():
 	if not frappe.db.exists("Item Group", "Used Mobile Phones"):
 		frappe.get_doc({"doctype": "Item Group", "item_group_name": "Used Mobile Phones", "parent_item_group": "All Item Groups"}).insert(ignore_permissions=True)
-	if not frappe.db.exists("Supplier", "Walk-in Seller"):
-		frappe.get_doc({"doctype": "Supplier", "supplier_name": "Walk-in Seller", "supplier_type": "Individual"}).insert(ignore_permissions=True)
-	if not frappe.db.exists("Customer", "Walk-in Customer"):
-		frappe.get_doc({"doctype": "Customer", "customer_name": "Walk-in Customer", "customer_type": "Individual"}).insert(ignore_permissions=True)
 	if not frappe.db.exists("Mode of Payment", "UPI"):
 		frappe.get_doc({"doctype": "Mode of Payment", "mode_of_payment": "UPI", "type": "Bank"}).insert()
 	for mode, payment_type in (("Cash", "Cash"), ("Bank", "Bank"), ("Card", "Bank")):
@@ -77,8 +89,6 @@ def create_default_settings():
 	settings.company = company
 	settings.warehouse = settings.warehouse or _stores_warehouse(company)
 	settings.item_group = settings.item_group or "Used Mobile Phones"
-	settings.supplier = settings.supplier or "Walk-in Seller"
-	settings.customer = settings.customer or "Walk-in Customer"
 	existing_modes = {row.mode for row in settings.payment_accounts}
 	for mode in ("Cash", "UPI", "Card", "Bank"):
 		if mode not in existing_modes:
@@ -115,6 +125,6 @@ def _custom_fields():
 			_field("custom_sales_invoice", "Sales Invoice", "Link", options="Sales Invoice", read_only=1),
 		],
 		"Item": [_field("custom_is_used_phone", "Used Phone", "Check"), _field("custom_image_credit", "Image Credit", "Small Text")],
-		"Purchase Invoice": [_field("custom_from_mobile_app", "From Mobile App", "Check", read_only=1), _field("custom_seller_name", "Seller Name", "Data"), _field("custom_seller_phone", "Seller Mobile", "Data")],
-		"Sales Invoice": [_field("custom_from_mobile_app", "From Mobile App", "Check", read_only=1), _field("custom_walkin_name", "Customer Name (Shop)", "Data"), _field("custom_walkin_phone", "Customer Mobile (Shop)", "Data")],
+		"Purchase Invoice": [_field("custom_from_mobile_app", "From Mobile App", "Check", read_only=1)],
+		"Sales Invoice": [_field("custom_from_mobile_app", "From Mobile App", "Check", read_only=1)],
 	}

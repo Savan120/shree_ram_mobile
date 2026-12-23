@@ -154,6 +154,8 @@ def _validate_stock_in(data):
     ):
         values[fieldname] = clean_text(values.get(fieldname), label)
     values.notes = clean_text(values.notes, "Notes", 1000)
+    if not values.seller_name:
+        frappe.throw("Seller name is required.")
     values.phone_condition = clean_text(values.phone_condition or "Good", "Condition")
     if values.phone_condition not in ("Like New", "Good", "Fair"):
         frappe.throw("Phone condition is not correct.")
@@ -181,6 +183,8 @@ def _validate_stock_out(data):
         frappe.throw("Payment mode is not correct.")
     values.customer_name = clean_text(values.customer_name, "Customer name")
     values.customer_phone = clean_text(values.customer_phone, "Customer mobile")
+    if not values.customer_name:
+        frappe.throw("Customer name is required.")
     return values
 
 
@@ -253,11 +257,12 @@ def _payment_row(settings, mode):
 
 def _make_purchase_invoice(values, settings, item_code):
     payment = _payment_row(settings, values.payment_mode)
+    supplier = _get_or_create_party("Supplier", values.seller_name, values.seller_phone)
     doc = frappe.get_doc(
         {
             "doctype": "Purchase Invoice",
             "company": settings.company,
-            "supplier": settings.supplier,
+            "supplier": supplier,
             "posting_date": nowdate(),
             "due_date": nowdate(),
             "update_stock": 1,
@@ -268,8 +273,6 @@ def _make_purchase_invoice(values, settings, item_code):
             "bill_date": nowdate(),
             "set_warehouse": settings.warehouse,
             "custom_from_mobile_app": 1,
-            "custom_seller_name": values.seller_name,
-            "custom_seller_phone": values.seller_phone,
             "items": [
                 {
                     "item_code": item_code,
@@ -293,18 +296,17 @@ def _make_purchase_invoice(values, settings, item_code):
 
 
 def _make_sales_invoice(values, settings, item_code, imei):
+    customer = _get_or_create_party("Customer", values.customer_name, values.customer_phone)
     doc = frappe.get_doc(
         {
             "doctype": "Sales Invoice",
             "company": settings.company,
-            "customer": settings.customer,
+            "customer": customer,
             "posting_date": nowdate(),
             "due_date": nowdate(),
             "update_stock": 1,
             "set_warehouse": settings.warehouse,
             "custom_from_mobile_app": 1,
-            "custom_walkin_name": values.customer_name,
-            "custom_walkin_phone": values.customer_phone,
             "items": [
                 {
                     "item_code": item_code,
@@ -339,6 +341,23 @@ def _make_sales_invoice(values, settings, item_code, imei):
         finally:
             frappe.flags.ignore_permissions = old_ignore
     return doc
+
+
+def _get_or_create_party(doctype, party_name, mobile_no):
+    name_field = "supplier_name" if doctype == "Supplier" else "customer_name"
+    party = frappe.db.get_value(doctype, {name_field: party_name}, "name")
+    if party:
+        return party
+    doc = frappe.get_doc(
+        {
+            "doctype": doctype,
+            name_field: party_name,
+            "mobile_no": mobile_no,
+            f"{doctype.lower()}_type": "Individual",
+        }
+    )
+    doc.insert(ignore_permissions=True)
+    return doc.name
 
 
 def _add_movement(

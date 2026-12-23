@@ -14,7 +14,7 @@ bench --site shreerammobile.com migrate
 sudo supervisorctl restart all
 ```
 
-Open **SRM Settings** after installation. Confirm the Company, warehouse, parties, and payment accounts. UPI, Card, and Bank remain empty unless a suitable account exists. Set tax templates only after the owner confirms the second-hand GST treatment with an accountant.
+Open **SRM Settings** after installation. Confirm the Company, warehouse, and payment accounts. UPI, Card, and Bank remain empty unless a suitable account exists. Stock IN creates or reuses the Supplier entered in the mobile app, and Stock OUT creates or reuses the entered Customer. Set tax templates only after the owner confirms the second-hand GST treatment with an accountant.
 
 Run tests on a separate site, never on the shop site:
 

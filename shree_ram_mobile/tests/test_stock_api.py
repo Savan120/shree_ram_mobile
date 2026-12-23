@@ -29,6 +29,7 @@ class TestStockAPI(IntegrationTestCase):
 		invoice = frappe.get_doc("Purchase Invoice", serial.custom_purchase_invoice)
 		self.assertEqual(invoice.docstatus, 1)
 		self.assertEqual(invoice.outstanding_amount, 0)
+		self.assertEqual(frappe.db.get_value("Supplier", invoice.supplier, "supplier_name"), data["seller_name"])
 		before = frappe.db.count("Purchase Invoice", {"custom_from_mobile_app": 1})
 		with self.assertRaises(frappe.ValidationError):
 			stock_in_phone(data)
@@ -41,6 +42,7 @@ class TestStockAPI(IntegrationTestCase):
 		serial = frappe.get_doc("Serial No", data["imei"])
 		invoice = frappe.get_doc("Sales Invoice", serial.custom_sales_invoice)
 		self.assertEqual(invoice.status, "Paid")
+		self.assertEqual(frappe.db.get_value("Customer", invoice.customer, "customer_name"), "Mehul")
 		self.assertTrue(frappe.db.exists("Payment Entry Reference", {"reference_doctype": "Sales Invoice", "reference_name": invoice.name, "docstatus": 1}))
 		with self.assertRaises(frappe.ValidationError):
 			stock_out_phone(self._out_data(data["imei"], 11000, "UPI"))
@@ -100,10 +102,16 @@ class TestStockAPI(IntegrationTestCase):
 
 		self.settings.purchase_tax_template = None
 		self.settings.save(ignore_permissions=True)
-		before = frappe.db.count("Custom Field", {"module": "Shree Ram Mobile"})
 		after_install()
 		after_migrate()
-		self.assertEqual(frappe.db.count("Custom Field", {"module": "Shree Ram Mobile"}), before)
+		count = frappe.db.count("Custom Field", {"module": "Shree Ram Mobile"})
+		after_install()
+		after_migrate()
+		self.assertEqual(frappe.db.count("Custom Field", {"module": "Shree Ram Mobile"}), count)
+		for fieldname in ("custom_seller_name", "custom_seller_phone"):
+			self.assertFalse(frappe.db.exists("Custom Field", {"dt": "Purchase Invoice", "fieldname": fieldname}))
+		for fieldname in ("custom_walkin_name", "custom_walkin_phone"):
+			self.assertFalse(frappe.db.exists("Custom Field", {"dt": "Sales Invoice", "fieldname": fieldname}))
 		self.assertIsNone(frappe.get_single("SRM Settings").purchase_tax_template)
 
 	def _in_data(self, seed, purchase_price=8000):
