@@ -1,8 +1,11 @@
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, getdate, nowdate
+from unittest.mock import patch
 
 from shree_ram_mobile import api
 from shree_ram_mobile.services.stock import stock_in_phone, stock_out_phone
+from shree_ram_mobile.tasks import send_credit_follow_up_emails
 
 
 class TestStockAPI(IntegrationTestCase):
@@ -65,6 +68,50 @@ class TestStockAPI(IntegrationTestCase):
 		invoice_name = frappe.db.get_value("Serial No", data["imei"], "custom_sales_invoice")
 		self.assertGreater(frappe.db.get_value("Sales Invoice", invoice_name, "outstanding_amount"), 0)
 
+	def test_split_sale_creates_part_payments_and_keeps_finance_outstanding(self):
+		data = self._in_data(8)
+		stock_in_phone(data)
+		out = self._out_data(data["imei"], 10500, "Finance")
+		out["payments"] = [
+			{"mode": "Cash", "amount": 3000},
+			{"mode": "UPI", "amount": 2500, "reference_no": "UPI-123"},
+			{"mode": "Card", "amount": 2000, "reference_no": "CARD-456"},
+			{"mode": "Finance", "amount": 3000, "reference_no": "ABC Finance"},
+		]
+		stock_out_phone(out)
+		invoice_name = frappe.db.get_value("Serial No", data["imei"], "custom_sales_invoice")
+		invoice = frappe.get_doc("Sales Invoice", invoice_name)
+		self.assertEqual(invoice.custom_srm_proof_type, "PAN")
+		self.assertEqual(invoice.custom_srm_proof_number, "ABCDE1234F")
+		self.assertEqual(len(invoice.custom_srm_split_payments), 4)
+		self.assertEqual(invoice.outstanding_amount, 3000)
+		self.assertEqual(
+			sum(bool(row.payment_entry) for row in invoice.custom_srm_split_payments), 3
+		)
+
+	def test_credit_sale_sets_follow_up_and_emails_owner_once(self):
+		data = self._in_data(9)
+		stock_in_phone(data)
+		out = self._out_data(data["imei"], 11000, "Credit")
+		out.update({"proof_type": "Aadhaar", "proof_number": "1234 5678 9012"})
+		stock_out_phone(out)
+		invoice_name = frappe.db.get_value("Serial No", data["imei"], "custom_sales_invoice")
+		invoice = frappe.get_doc("Sales Invoice", invoice_name)
+		self.assertEqual(invoice.due_date, getdate(add_days(nowdate(), 30)))
+		self.assertEqual(invoice.outstanding_amount, 11000)
+		frappe.db.set_value(
+			"Sales Invoice", invoice.name, "custom_srm_credit_follow_up_date", nowdate()
+		)
+		self.settings.credit_follow_up_email = "owner@example.com"
+		self.settings.save(ignore_permissions=True)
+		with patch("frappe.sendmail") as sendmail:
+			self.assertEqual(send_credit_follow_up_emails(), {"sent": 1})
+			sendmail.assert_called_once()
+		self.assertEqual(
+			frappe.db.get_value("Sales Invoice", invoice.name, "custom_srm_credit_follow_up_sent"),
+			1,
+		)
+
 	def test_staff_redaction_and_role_guards(self):
 		data = self._in_data(5)
 		stock_in_phone(data)
@@ -96,6 +143,15 @@ class TestStockAPI(IntegrationTestCase):
 		stock_in_phone(data)
 		with self.assertRaises(frappe.ValidationError):
 			stock_in_phone({**self._in_data(7), "imei2": data["imei"]})
+		with self.assertRaises(frappe.ValidationError):
+			stock_out_phone({**self._out_data(data["imei"], 11000, "Cash"), "proof_number": "BAD"})
+		with self.assertRaises(frappe.ValidationError):
+			stock_out_phone(
+				{
+					**self._out_data(data["imei"], 11000, "Cash"),
+					"payments": [{"mode": "Cash", "amount": 10000}],
+				}
+			)
 
 	def test_setup_is_idempotent_and_preserves_settings(self):
 		from shree_ram_mobile.install import after_install, after_migrate
@@ -123,7 +179,15 @@ class TestStockAPI(IntegrationTestCase):
 		}
 
 	def _out_data(self, imei, price, mode):
-		return {"imei": imei, "sold_price": price, "payment_mode": mode, "customer_name": "Mehul", "customer_phone": "9900000000"}
+		return {
+			"imei": imei,
+			"sold_price": price,
+			"payment_mode": mode,
+			"customer_name": "Mehul",
+			"customer_phone": "9900000000",
+			"proof_type": "PAN",
+			"proof_number": "ABCDE1234F",
+		}
 
 	def _make_user(self, email, role):
 		user = frappe.get_doc({"doctype": "User", "email": email, "first_name": "SRM", "send_welcome_email": 0})

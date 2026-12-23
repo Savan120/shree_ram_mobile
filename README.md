@@ -49,5 +49,7 @@ Stock out:
 ```bash
 curl -b srm-cookie.txt -X POST 'https://shreerammobile.duckdns.org/api/method/shree_ram_mobile.api.stock_out' \
   -H 'Content-Type: application/json' \
-  --data '{"data":{"imei":"490154203237518","sold_price":10500,"payment_mode":"UPI","customer_name":"Mehul","customer_phone":"9900000000"}}'
+  --data '{"data":{"imei":"490154203237518","sold_price":10500,"customer_name":"Mehul","customer_phone":"9900000000","proof_type":"PAN","proof_number":"ABCDE1234F","payments":[{"mode":"Cash","amount":3000},{"mode":"UPI","amount":2500,"reference_no":"UPI-123"},{"mode":"Card","amount":2000,"reference_no":"CARD-456"},{"mode":"Finance","amount":3000,"reference_no":"ABC Finance"}]}}'
 ```
+
+Use `proof_type` as `PAN` or `Aadhaar`. A 30-day customer credit sale uses a payment row with `mode: "Credit"`; the invoice due date and owner follow-up date are set from **SRM Settings > Credit Follow-up Days**. Configure **Credit Follow-up Email** to receive the reminder. Older clients may continue sending one `payment_mode`; the API converts it into one full-value payment row.

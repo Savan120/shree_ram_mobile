@@ -10,6 +10,8 @@
   "purchase_tax_template",
   "column_break_isty",
   "sales_tax_template",
+  "credit_follow_up_email",
+  "credit_follow_up_days",
   "section_break_ruoy",
   "payment_accounts"
  ],
@@ -49,6 +51,21 @@
    "fieldtype": "Link",
    "label": "Sales Tax Template",
    "options": "Sales Taxes and Charges Template"
+  },
+  {
+   "description": "Receives reminders when a mobile-app credit sale reaches its follow-up date.",
+   "fieldname": "credit_follow_up_email",
+   "fieldtype": "Data",
+   "label": "Credit Follow-up Email",
+   "options": "Email"
+  },
+  {
+   "default": "30",
+   "fieldname": "credit_follow_up_days",
+   "fieldtype": "Int",
+   "label": "Credit Follow-up Days",
+   "non_negative": 1,
+   "reqd": 1
   },
   {
    "fieldname": "payment_accounts",

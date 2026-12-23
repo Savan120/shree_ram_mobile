@@ -1,8 +1,9 @@
+import re
 from urllib.parse import urlparse
 
 import frappe
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
-from frappe.utils import now, nowdate
+from frappe.utils import add_days, flt, now, nowdate
 
 from shree_ram_mobile.services.images import save_model_image, save_phone_photo
 from shree_ram_mobile.utils import bounded_int, clean_imei, clean_text, positive_amount
@@ -21,6 +22,9 @@ OUT_FIELDS = {
     "custom_out_date": None,
     "custom_sales_invoice": "",
 }
+PAID_PAYMENT_MODES = {"Cash", "UPI", "Card", "Bank"}
+OUTSTANDING_PAYMENT_MODES = {"Finance", "Credit"}
+SALE_PAYMENT_MODES = PAID_PAYMENT_MODES | OUTSTANDING_PAYMENT_MODES
 
 
 def stock_in_phone(data):
@@ -178,14 +182,60 @@ def _validate_stock_out(data):
     values = frappe._dict(data)
     values.imei = clean_imei(values.imei)
     values.sold_price = positive_amount(values.sold_price, "Sold price")
-    values.payment_mode = clean_text(values.payment_mode, "Payment mode")
-    if values.payment_mode not in ("Cash", "UPI", "Card", "Finance"):
-        frappe.throw("Payment mode is not correct.")
+    values.proof_type = clean_text(values.proof_type, "Government proof")
+    values.proof_type, values.proof_number = _validate_government_proof(
+        values.proof_type, values.proof_number
+    )
+    values.payments = _validate_sale_payments(values, values.sold_price)
+    values.payment_mode = _payment_summary(values.payments)
     values.customer_name = clean_text(values.customer_name, "Customer name")
     values.customer_phone = clean_text(values.customer_phone, "Customer mobile")
     if not values.customer_name:
         frappe.throw("Customer name is required.")
     return values
+
+
+def _validate_government_proof(proof_type, proof_number):
+    proof_type = proof_type.title()
+    if proof_type not in ("Pan", "Aadhaar"):
+        frappe.throw("Select PAN or Aadhaar as the government proof.")
+    proof_type = "PAN" if proof_type == "Pan" else proof_type
+    number = re.sub(r"\s", "", str(proof_number or "")).upper()
+    if proof_type == "PAN" and not re.fullmatch(r"[A-Z]{5}[0-9]{4}[A-Z]", number):
+        frappe.throw("PAN number is not correct.")
+    if proof_type == "Aadhaar" and not re.fullmatch(r"[0-9]{12}", number):
+        frappe.throw("Aadhaar number must contain 12 digits.")
+    return proof_type, number
+
+
+def _validate_sale_payments(values, sold_price):
+    payments = values.get("payments") or values.get("payment_splits")
+    if not payments:
+        mode = clean_text(values.get("payment_mode"), "Payment mode")
+        payments = [{"mode": mode, "amount": sold_price}]
+    if not isinstance(payments, list) or not payments:
+        frappe.throw("Add at least one payment.")
+    validated = []
+    for index, payment in enumerate(payments, start=1):
+        payment = frappe._dict(payment)
+        mode = clean_text(payment.mode, f"Payment mode on row {index}")
+        if mode not in SALE_PAYMENT_MODES:
+            frappe.throw(f"Payment mode on row {index} is not correct.")
+        amount = positive_amount(payment.amount, f"Payment amount on row {index}")
+        validated.append(
+            frappe._dict(
+                mode=mode,
+                amount=amount,
+                reference_no=clean_text(payment.get("reference_no"), "Payment reference"),
+            )
+        )
+    if abs(sum(payment.amount for payment in validated) - sold_price) > 0.005:
+        frappe.throw("Split payment total must be equal to the sold price.")
+    return validated
+
+
+def _payment_summary(payments):
+    return ", ".join(f"{payment.mode}: {payment.amount:.2f}" for payment in payments)
 
 
 def _validate_imei_availability(imei, imei2, model):
@@ -297,16 +347,32 @@ def _make_purchase_invoice(values, settings, item_code):
 
 def _make_sales_invoice(values, settings, item_code, imei):
     customer = _get_or_create_party("Customer", values.customer_name, values.customer_phone)
+    has_credit = any(payment.mode == "Credit" for payment in values.payments)
+    follow_up_date = (
+        add_days(nowdate(), settings.credit_follow_up_days or 30) if has_credit else None
+    )
     doc = frappe.get_doc(
         {
             "doctype": "Sales Invoice",
             "company": settings.company,
             "customer": customer,
             "posting_date": nowdate(),
-            "due_date": nowdate(),
+            "due_date": follow_up_date or nowdate(),
             "update_stock": 1,
             "set_warehouse": settings.warehouse,
             "custom_from_mobile_app": 1,
+            "custom_srm_proof_type": values.proof_type,
+            "custom_srm_proof_number": values.proof_number,
+            "custom_srm_payment_summary": values.payment_mode,
+            "custom_srm_credit_follow_up_date": follow_up_date,
+            "custom_srm_split_payments": [
+                {
+                    "mode": payment.mode,
+                    "amount": payment.amount,
+                    "reference_no": payment.reference_no,
+                }
+                for payment in values.payments
+            ],
             "items": [
                 {
                     "item_code": item_code,
@@ -324,20 +390,29 @@ def _make_sales_invoice(values, settings, item_code, imei):
     doc.insert(ignore_permissions=True)
     doc.flags.ignore_permissions = True
     doc.submit()
-    if values.payment_mode != "Finance":
-        payment = _payment_row(settings, values.payment_mode)
+    for row in doc.custom_srm_split_payments:
+        if row.mode not in PAID_PAYMENT_MODES:
+            continue
+        payment = _payment_row(settings, row.mode)
         old_ignore = getattr(frappe.flags, "ignore_permissions", False)
         frappe.flags.ignore_permissions = True
         try:
             entry = get_payment_entry(
-                "Sales Invoice", doc.name, bank_account=payment.account
+                "Sales Invoice",
+                doc.name,
+                party_amount=row.amount,
+                bank_account=payment.account,
+                bank_amount=row.amount,
             )
             entry.mode_of_payment = payment.mode_of_payment
-            entry.reference_no = f"SRM-{doc.name}"
+            entry.reference_no = row.reference_no or f"SRM-{doc.name}-{row.idx}"
             entry.reference_date = nowdate()
             entry.insert(ignore_permissions=True)
             entry.flags.ignore_permissions = True
             entry.submit()
+            frappe.db.set_value(
+                "SRM Sale Payment", row.name, "payment_entry", entry.name, update_modified=False
+            )
         finally:
             frappe.flags.ignore_permissions = old_ignore
     return doc

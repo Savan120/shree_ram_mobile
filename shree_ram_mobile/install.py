@@ -89,6 +89,7 @@ def create_default_settings():
 	settings.company = company
 	settings.warehouse = settings.warehouse or _stores_warehouse(company)
 	settings.item_group = settings.item_group or "Used Mobile Phones"
+	settings.credit_follow_up_days = settings.credit_follow_up_days or 30
 	existing_modes = {row.mode for row in settings.payment_accounts}
 	for mode in ("Cash", "UPI", "Card", "Bank"):
 		if mode not in existing_modes:
@@ -126,5 +127,14 @@ def _custom_fields():
 		],
 		"Item": [_field("custom_is_used_phone", "Used Phone", "Check"), _field("custom_image_credit", "Image Credit", "Small Text")],
 		"Purchase Invoice": [_field("custom_from_mobile_app", "From Mobile App", "Check", read_only=1)],
-		"Sales Invoice": [_field("custom_from_mobile_app", "From Mobile App", "Check", read_only=1)],
+		"Sales Invoice": [
+			_field("custom_from_mobile_app", "From Mobile App", "Check", read_only=1),
+			_field("custom_srm_sale_details", "Mobile Sale Details", "Section Break"),
+			_field("custom_srm_proof_type", "Government Proof", "Select", options="PAN\nAadhaar", read_only=1),
+			_field("custom_srm_proof_number", "Government Proof Number", "Data", read_only=1, no_copy=1, permlevel=1),
+			_field("custom_srm_payment_summary", "Payment Summary", "Small Text", read_only=1),
+			_field("custom_srm_split_payments", "Split Payments", "Table", options="SRM Sale Payment", read_only=1),
+			_field("custom_srm_credit_follow_up_date", "Credit Follow-up Date", "Date", read_only=1),
+			_field("custom_srm_credit_follow_up_sent", "Credit Follow-up Sent", "Check", read_only=1, no_copy=1),
+		],
 	}

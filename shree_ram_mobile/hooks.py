@@ -16,3 +16,7 @@ doc_events = {
 	"Purchase Invoice": {"on_cancel": "shree_ram_mobile.services.stock.on_purchase_cancel"},
 	"Sales Invoice": {"on_cancel": "shree_ram_mobile.services.stock.on_sales_cancel"},
 }
+
+scheduler_events = {
+	"daily": ["shree_ram_mobile.tasks.send_credit_follow_up_emails"],
+}
