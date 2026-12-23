@@ -1,0 +1,85 @@
+{
+    "doctype": "DocType",
+    "name": "SRM Settings",
+    "module": "Shree Ram Mobile",
+    "issingle": 1,
+    "track_changes": 1,
+    "field_order": [
+        "company",
+        "warehouse",
+        "item_group",
+        "supplier",
+        "customer",
+        "purchase_tax_template",
+        "sales_tax_template",
+        "payment_accounts"
+    ],
+    "fields": [
+        {
+            "fieldname": "company",
+            "fieldtype": "Link",
+            "label": "Company",
+            "options": "Company",
+            "reqd": 1
+        },
+        {
+            "fieldname": "warehouse",
+            "fieldtype": "Link",
+            "label": "Warehouse",
+            "options": "Warehouse",
+            "reqd": 1
+        },
+        {
+            "fieldname": "item_group",
+            "fieldtype": "Link",
+            "label": "Item Group",
+            "options": "Item Group",
+            "reqd": 1
+        },
+        {
+            "fieldname": "supplier",
+            "fieldtype": "Link",
+            "label": "Supplier",
+            "options": "Supplier"
+        },
+        {
+            "fieldname": "customer",
+            "fieldtype": "Link",
+            "label": "Customer",
+            "options": "Customer"
+        },
+        {
+            "fieldname": "purchase_tax_template",
+            "fieldtype": "Link",
+            "label": "Purchase Tax Template",
+            "options": "Purchase Taxes and Charges Template"
+        },
+        {
+            "fieldname": "sales_tax_template",
+            "fieldtype": "Link",
+            "label": "Sales Tax Template",
+            "options": "Sales Taxes and Charges Template"
+        },
+        {
+            "fieldname": "payment_accounts",
+            "fieldtype": "Table",
+            "label": "Payment Accounts",
+            "options": "SRM Payment Account"
+        }
+    ],
+    "permissions": [
+        {
+            "role": "System Manager",
+            "read": 1,
+            "write": 1,
+            "create": 1,
+            "delete": 1
+        },
+        {
+            "role": "Phone Shop Owner",
+            "read": 1,
+            "write": 1,
+            "create": 1
+        }
+    ]
+}

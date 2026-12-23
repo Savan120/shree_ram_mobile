@@ -1,33 +1,53 @@
-### Shree Ram Mobile
+# Shree Ram Mobile
 
-Second-hand mobile phone stock and sales management
+Frappe/ERPNext 16 app for second-hand mobile phone stock, serial-number history, purchases, sales, payments, and the existing Android client API.
 
-### Installation
+## Production install
 
-You can install this app using the [bench](https://github.com/frappe/bench) CLI:
-
-```bash
-cd $PATH_TO_YOUR_BENCH
-bench get-app $URL_OF_THIS_REPO --branch N
-bench install-app shree_ram_mobile
-```
-
-### Contributing
-
-This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
+Run these commands from `/home/ubuntu/frappe-bench`. The install guard stops if the ERPNext setup wizard is incomplete or no Company exists.
 
 ```bash
-cd apps/shree_ram_mobile
-pre-commit install
+bench --site shreerammobile.com backup
+bench get-app /path/to/shree_ram_mobile
+bench --site shreerammobile.com install-app shree_ram_mobile
+bench --site shreerammobile.com migrate
+sudo supervisorctl restart all
 ```
 
-Pre-commit is configured to use the following tools for checking and formatting your code:
+Open **SRM Settings** after installation. Confirm the Company, warehouse, parties, and payment accounts. UPI, Card, and Bank remain empty unless a suitable account exists. Set tax templates only after the owner confirms the second-hand GST treatment with an accountant.
 
-- ruff
-- eslint
-- prettier
-- pyupgrade
+Run tests on a separate site, never on the shop site:
 
-### License
+```bash
+bench new-site shree-ram-mobile-test.localhost --admin-password admin
+bench --site shree-ram-mobile-test.localhost install-app erpnext
+# Complete ERPNext setup and create a Company, then:
+bench --site shree-ram-mobile-test.localhost install-app shree_ram_mobile
+bench --site shree-ram-mobile-test.localhost run-tests --module shree_ram_mobile.tests.test_stock_api
+```
 
-mit
+## API examples
+
+Login and save the session cookie:
+
+```bash
+curl -c srm-cookie.txt -X POST 'https://shreerammobile.duckdns.org/api/method/login' \
+  -H 'Content-Type: application/json' \
+  --data '{"usr":"owner@shop.com","pwd":"REPLACE_WITH_PASSWORD"}'
+```
+
+Stock in:
+
+```bash
+curl -b srm-cookie.txt -X POST 'https://shreerammobile.duckdns.org/api/method/shree_ram_mobile.api.stock_in' \
+  -H 'Content-Type: application/json' \
+  --data '{"data":{"imei":"490154203237518","model":"Redmi Note 12","brand":"Xiaomi","ram":"6 GB","storage":"128 GB","colour":"Blue","phone_condition":"Good","battery_health":88,"purchase_price":8000,"selling_price":11000,"payment_mode":"Cash","seller_name":"Ramesh","seller_phone":"9800000000"}}'
+```
+
+Stock out:
+
+```bash
+curl -b srm-cookie.txt -X POST 'https://shreerammobile.duckdns.org/api/method/shree_ram_mobile.api.stock_out' \
+  -H 'Content-Type: application/json' \
+  --data '{"data":{"imei":"490154203237518","sold_price":10500,"payment_mode":"UPI","customer_name":"Mehul","customer_phone":"9900000000"}}'
+```
