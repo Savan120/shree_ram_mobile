@@ -7,8 +7,8 @@ bench --site testing execute shree_ram_mobile.demo_data.seed
 from datetime import datetime, time
 
 import frappe
-from erpnext.accounts.utils import get_fiscal_year
-from frappe.utils import add_days, add_months, getdate
+from erpnext.accounts.utils import get_fiscal_years
+from frappe.utils import add_days, add_months, add_years, getdate
 
 from shree_ram_mobile.services.stock import (
     _settings,
@@ -52,21 +52,67 @@ def _seed():
         frappe.throw(f"Set demo payment accounts for {', '.join(missing)} in SRM Settings.")
 
     dates = _purchase_dates()
-    for date in dates:
-        get_fiscal_year(date, company=settings.company)
-        get_fiscal_year(add_days(date, 6), company=settings.company)
-
     frappe.db.savepoint("srm_demo_data")
+    created_years = []
     try:
         with erpnext_access() as user:
+            _ensure_fiscal_years(dates, settings.company, created_years)
             for month, date in enumerate(dates):
                 for index in range(month * 2, month * 2 + 2):
                     case = CASES[index % len(CASES)]
                     _create_device(index, imeis[index], date, case, user)
     except Exception:
         frappe.db.rollback(save_point="srm_demo_data")
+        if created_years:
+            frappe.cache.delete_value("fiscal_years")
         raise
-    return {**_preview(dates), "dry_run": False, "status": "created"}
+    return {**_preview(dates), "dry_run": False, "status": "created",
+            "fiscal_years_created": created_years}
+
+
+def _ensure_fiscal_years(dates, company, created_years):
+    active = get_fiscal_years(company=company)
+    ranges = [(getdate(row.year_start_date), getdate(row.year_end_date)) for row in active]
+    anchor = next(
+        (start for start, end in ranges if getdate(add_days(add_years(start, 1), -1)) == end),
+        None,
+    )
+    for purchase_date in dates:
+        for posting_date in (purchase_date, getdate(add_days(purchase_date, 2)),
+                             getdate(add_days(purchase_date, 4)), getdate(add_days(purchase_date, 6))):
+            if any(start <= posting_date <= end for start, end in ranges):
+                continue
+            start, end = _fiscal_bounds(posting_date, anchor)
+            created_years.append(_create_fiscal_year(company, start, end))
+            ranges.append((start, end))
+
+
+def _fiscal_bounds(posting_date, anchor):
+    if anchor is None:
+        anchor = posting_date.replace(month=4, day=1)
+    start = getdate(add_years(anchor, posting_date.year - anchor.year))
+    if start > posting_date:
+        start = getdate(add_years(anchor, posting_date.year - anchor.year - 1))
+    return start, getdate(add_days(add_years(start, 1), -1))
+
+
+def _create_fiscal_year(company, start, end):
+    overlaps = frappe.get_all(
+        "Fiscal Year",
+        filters={"year_start_date": ["<=", end], "year_end_date": [">=", start]},
+        pluck="name",
+    )
+    for name in overlaps:
+        fiscal_year = frappe.get_doc("Fiscal Year", name)
+        if not fiscal_year.companies or any(row.company == company for row in fiscal_year.companies):
+            frappe.throw(f"Fiscal Year {name} overlaps {start} to {end} for {company}. Review it before seeding.")
+    return frappe.get_doc({
+        "doctype": "Fiscal Year",
+        "year": f"{company} {start} to {end}",
+        "year_start_date": start,
+        "year_end_date": end,
+        "companies": [{"company": company}],
+    }).insert().name
 
 
 def _purchase_dates():
