@@ -52,9 +52,9 @@ def stock_in_phone(data):
         return _stock_in(data, user)
 
 
-def _stock_in(data, user, *, posting=None):
+def _stock_in(data, user, *, posting=None, settings=None):
     values = _validate_stock_in(data)
-    settings = _settings()
+    settings = settings if settings is not None else _settings()
     _validate_imei_availability(values.imei, values.imei2, values.model)
     item = _get_or_create_item(values, settings)
     photo = save_phone_photo(values.photo, values.imei) if values.photo else None
@@ -99,10 +99,10 @@ def stock_out_phone(data):
         return _stock_out(data, user)
 
 
-def _stock_out(data, user, *, posting=None):
+def _stock_out(data, user, *, posting=None, settings=None):
     values = _validate_stock_out(data)
     photo_content = prepare_customer_photo(values.customer_photo)
-    settings = _settings()
+    settings = settings if settings is not None else _settings()
     serial_name = _find_serial(values.imei)
     if not serial_name:
         frappe.throw("This phone is not in the stock list.")

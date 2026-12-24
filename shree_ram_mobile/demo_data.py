@@ -46,25 +46,46 @@ def _seed():
         frappe.throw("Demo IMEIs already exist. Use a fresh demo site to create another dataset.")
 
     settings = _settings()
-    _validate_payment_accounts(settings)
-
     dates = _purchase_dates()
     frappe.db.savepoint("srm_demo_data")
     created_years = []
     try:
         with erpnext_access() as user:
+            demo_bank = _set_demo_bank(settings)
+            _validate_payment_accounts(settings)
             _ensure_fiscal_years(dates, settings.company, created_years)
             for month, date in enumerate(dates):
                 for index in range(month * 2, month * 2 + 2):
                     case = CASES[index % len(CASES)]
-                    _create_device(index, imeis[index], date, case, user)
+                    _create_device(index, imeis[index], date, case, user, settings)
     except Exception:
         frappe.db.rollback(save_point="srm_demo_data")
         if created_years:
             frappe.cache.delete_value("fiscal_years")
         raise
     return {**_preview(dates), "dry_run": False, "status": "created",
-            "fiscal_years_created": created_years}
+            "fiscal_years_created": created_years, "demo_bank_account": demo_bank}
+
+
+def _set_demo_bank(settings):
+    filters = {"account_name": "SRM Demo Bank", "company": settings.company}
+    account = frappe.db.get_value("Account", filters, "name")
+    if not account:
+        parent = frappe.db.get_value("Account", {
+            "company": settings.company, "account_name": "Bank Accounts",
+            "is_group": 1, "root_type": "Asset", "disabled": 0,
+        }, "name")
+        if not parent:
+            frappe.throw("Create an active Bank Accounts group for the demo company first.")
+        account = frappe.get_doc({
+            "doctype": "Account", **filters, "parent_account": parent,
+            "account_type": "Bank", "is_group": 0,
+        }).insert().name
+    # The seed passes this document in memory and never saves SRM Settings.
+    for row in settings.payment_accounts:
+        if row.mode in ("UPI", "Card", "Bank"):
+            row.account = account
+    return account
 
 
 def _validate_payment_accounts(settings):
@@ -161,7 +182,7 @@ def _preview(dates):
     }
 
 
-def _create_device(index, imei, date, case, user):
+def _create_device(index, imei, date, case, user, settings):
     cost = 6500 + index * 175 + 0.50
     price = cost + 2200
     purchase = {
@@ -176,7 +197,7 @@ def _create_device(index, imei, date, case, user):
         "payment_mode": ("Cash", "UPI", "Bank")[index % 3],
         "seller_name": f"SRM Demo Supplier {index % 8 + 1}", "notes": "Synthetic demo data",
     }
-    _stock_in(purchase, user, posting=datetime.combine(date, time(10)))
+    _stock_in(purchase, user, posting=datetime.combine(date, time(10)), settings=settings)
     if case == "Cancelled purchase":
         _cancel_invoice(imei, "Purchase Invoice", "custom_purchase_invoice")
     if case in ("Available", "Cancelled purchase"):
@@ -198,12 +219,12 @@ def _create_device(index, imei, date, case, user):
             for i, mode in enumerate(modes)
         ],
     }
-    _stock_out(sale, user, posting=datetime.combine(add_days(date, 2), time(11)))
+    _stock_out(sale, user, posting=datetime.combine(add_days(date, 2), time(11)), settings=settings)
     if case == "Buy-back":
         _stock_in({**purchase, "purchase_price": cost + 500}, user,
-                  posting=datetime.combine(add_days(date, 4), time(12)))
+                  posting=datetime.combine(add_days(date, 4), time(12)), settings=settings)
         if index % 2:
-            _stock_out(sale, user, posting=datetime.combine(add_days(date, 6), time(13)))
+            _stock_out(sale, user, posting=datetime.combine(add_days(date, 6), time(13)), settings=settings)
     elif case == "Cancelled sale":
         _cancel_invoice(imei, "Sales Invoice", "custom_sales_invoice")
 
