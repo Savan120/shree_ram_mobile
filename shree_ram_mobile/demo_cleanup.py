@@ -77,7 +77,8 @@ def _validate_invoice(invoice, row, company):
 
 
 def _linked_payments(invoice):
-    registered = {row.payment_entry for row in invoice.get("custom_srm_split_payments", []) if row.payment_entry}
+    split_payments = invoice.get("custom_srm_split_payments") or []
+    registered = {row.payment_entry for row in split_payments if row.payment_entry}
     linked = set(frappe.get_all(
         "Payment Entry Reference",
         filters={"reference_doctype": invoice.doctype, "reference_name": invoice.name, "docstatus": 1},
