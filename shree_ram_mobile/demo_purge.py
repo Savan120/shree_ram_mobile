@@ -84,8 +84,10 @@ def _verified_serial_links(serial, targets):
 
 
 def _cancelled_payments(sales):
+    invoices = {invoice.name: invoice for invoice in sales}
     expected = {}
     for invoice in sales:
+        expected[f"SRM-{invoice.name}"] = invoice
         for row in invoice.get("custom_srm_split_payments") or []:
             if row.mode in ("Cash", "UPI", "Card", "Bank"):
                 expected[f"SRM-{invoice.name}-{row.idx}"] = invoice
@@ -100,11 +102,15 @@ def _cancelled_payments(sales):
     for name in names:
         payment = frappe.get_doc("Payment Entry", name)
         invoice = expected.get(payment.reference_no)
-        if (not invoice or payment.docstatus != 2 or payment.company != invoice.company
+        if not invoice and payment.references:
+            invoice = invoices.get(payment.references[0].reference_name)
+        if (not invoice or payment.company != invoice.company
                 or payment.party_type != "Customer" or payment.party != invoice.customer
                 or any(ref.reference_doctype != "Sales Invoice" or ref.reference_name != invoice.name
                        for ref in payment.references)):
-            frappe.throw(f"Payment Entry {name} does not match a cancelled demo payment.")
+            frappe.throw(f"Payment Entry {name} cannot be matched exclusively to a demo sale.")
+        if payment.docstatus != 2:
+            frappe.throw(f"Cancel demo Payment Entry {name} before purging.")
     return names
 
 
