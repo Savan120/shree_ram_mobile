@@ -14,18 +14,7 @@ def execute(dry_run=True, confirm_site=None):
     if dry_run is not True and (dry_run is not False or confirm_site != site):
         frappe.throw("To cancel demo transactions, pass dry_run=False and confirm the exact site name.")
     with frappe.cache.lock(f"srm-demo-data:{site}", timeout=1800, blocking_timeout=1):
-        plan = _build_plan()
-        if dry_run is False:
-            frappe.db.savepoint("srm_demo_cleanup")
-            try:
-                for invoice, payments in plan:
-                    for payment in payments:
-                        payment.reload().cancel()
-                    invoice.reload().cancel()
-                _verify_hidden()
-            except Exception:
-                frappe.db.rollback(save_point="srm_demo_cleanup")
-                raise
+        plan = _build_plan() if dry_run else _cancel_with_retry()
         return {
             "site": site,
             "status": "preview" if dry_run else "cancelled",
@@ -33,6 +22,26 @@ def execute(dry_run=True, confirm_site=None):
                           "payment_entries": [payment.name for payment in payments]}
                          for invoice, payments in plan],
         }
+
+
+def _cancel_with_retry():
+    for attempt in range(3):
+        try:
+            plan = _build_plan()
+            for invoice, payments in plan:
+                for payment in payments:
+                    payment.reload().cancel()
+                invoice.reload().cancel()
+            _verify_hidden()
+            return plan
+        except frappe.QueryDeadlockError:
+            # MariaDB can discard the entire transaction, including its savepoints.
+            frappe.db.rollback()
+            if attempt == 2:
+                frappe.throw("Stock changed during cleanup. Pause stock activity and rerun cleanup.")
+        except Exception:
+            frappe.db.rollback()
+            raise
 
 
 def _build_plan():
