@@ -1,0 +1,22 @@
+{% extends "templates/web.html" %}
+
+{% block title %}Mobile Backup | Shree Ram Mobile{% endblock %}
+
+{% block page_content %}
+<article class="py-5" aria-labelledby="backup-title">
+    <h1 id="backup-title">Shree Ram Mobile Backup</h1>
+    <p>Shop owners can connect Google Drive to store shop backups when Drive backup is enabled.</p>
+
+    <h2>Connect Google Drive</h2>
+    <ol>
+        <li>Sign in to the Shree Ram Mobile app as a shop owner.</li>
+        <li>Open <strong>More → Drive backup → Connect Google Drive</strong>.</li>
+        <li>Select the Google account you want to use for backups.</li>
+        <li>Return to the app and select <strong>Back up now</strong>.</li>
+        <li>Check that the backup completes and appears in Google Drive.</li>
+    </ol>
+
+    <p>If the Drive backup option is missing, contact your shop administrator.</p>
+    <p><a href="/privacy-policy">Privacy policy</a></p>
+</article>
+{% endblock %}
