@@ -29,6 +29,7 @@ def _cancel_with_retry():
         try:
             plan = _build_plan()
             for invoice, payments in plan:
+                _clear_demo_payment_links(invoice, payments)
                 for payment in payments:
                     payment.reload().cancel()
                 invoice.reload().cancel()
@@ -42,6 +43,16 @@ def _cancel_with_retry():
         except Exception:
             frappe.db.rollback()
             raise
+
+
+def _clear_demo_payment_links(invoice, payments):
+    names = {payment.name for payment in payments}
+    if not names or invoice.doctype != "Sales Invoice":
+        return
+    # Clear only the backlinks to payments validated by _linked_payments.
+    for row in invoice.get("custom_srm_split_payments") or []:
+        if row.payment_entry in names:
+            frappe.db.set_value("SRM Sale Payment", row.name, "payment_entry", None)
 
 
 def _build_plan():
