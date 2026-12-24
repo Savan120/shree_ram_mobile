@@ -1,0 +1,12 @@
+Step 1: Set up Google once
+Open console.cloud.google.com, create a project and turn on Google Drive API.
+Fill in the OAuth consent screen and publish it as In production. If you leave it on "Testing", Google disconnects after 7 days.
+Create an OAuth client ID of type Web application, with this redirect address:
+https://shreerammobile.duckdns.org/api/method/shree_ram_mobile.drive.callback
+In ERPNext, open Google Settings and paste in the Client ID and Client Secret. Don't send the secret in any chat.
+
+
+Step 2: Connect in the app
+Close the app fully and open it again.
+Go to More > Drive backup > Connect Google Drive and choose your Google account.
+Press Back up now and check that the files appear in your Drive.

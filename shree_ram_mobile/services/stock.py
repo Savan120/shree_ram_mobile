@@ -52,13 +52,13 @@ def stock_in_phone(data):
         return _stock_in(data, user)
 
 
-def _stock_in(data, user):
+def _stock_in(data, user, *, posting=None):
     values = _validate_stock_in(data)
     settings = _settings()
     _validate_imei_availability(values.imei, values.imei2, values.model)
     item = _get_or_create_item(values, settings)
     photo = save_phone_photo(values.photo, values.imei) if values.photo else None
-    invoice = _make_purchase_invoice(values, settings, item.name)
+    invoice = _make_purchase_invoice(values, settings, item.name, posting=posting)
     _set_invoice_owner("Purchase Invoice", invoice.name, user)
     serial = frappe.get_doc("Serial No", values.imei)
     serial_values = {
@@ -74,7 +74,7 @@ def _stock_in(data, user):
         "custom_purchase_price": values.purchase_price,
         "custom_seller_name": values.seller_name,
         "custom_seller_phone": values.seller_phone,
-        "custom_in_date": nowdate(),
+        "custom_in_date": invoice.posting_date,
         "custom_purchase_invoice": invoice.name,
         **OUT_FIELDS,
     }
@@ -89,6 +89,7 @@ def _stock_in(data, user):
         values.purchase_price,
         "Purchase Invoice",
         invoice.name,
+        posting=posting,
     )
     return serial.name
 
@@ -98,7 +99,7 @@ def stock_out_phone(data):
         return _stock_out(data, user)
 
 
-def _stock_out(data, user):
+def _stock_out(data, user, *, posting=None):
     values = _validate_stock_out(data)
     photo_content = prepare_customer_photo(values.customer_photo)
     settings = _settings()
@@ -114,7 +115,7 @@ def _stock_out(data, user):
     if not locked or locked[0].status != "Active" or not locked[0].warehouse:
         frappe.throw("This phone is already sold.")
     serial = locked[0]
-    invoice = _make_sales_invoice(values, settings, serial.item_code, serial.name)
+    invoice = _make_sales_invoice(values, settings, serial.item_code, serial.name, posting=posting)
     photo_url = ""
     if photo_content:
         photo_url = save_file(
@@ -133,7 +134,7 @@ def _stock_out(data, user):
             "custom_customer_phone": values.customer_phone,
             "custom_customer_photo": photo_url,
             "custom_payment_mode": values.payment_mode,
-            "custom_out_date": nowdate(),
+            "custom_out_date": invoice.posting_date,
             "custom_sales_invoice": invoice.name,
         },
         update_modified=True,
@@ -148,6 +149,7 @@ def _stock_out(data, user):
         serial.custom_purchase_price,
         "Sales Invoice",
         invoice.name,
+        posting=posting,
     )
     return serial.name
 
@@ -364,23 +366,24 @@ def _apply_taxes(doc, template_doctype, template):
         doc.append("taxes", {**row, "included_in_print_rate": 1})
 
 
-def _make_purchase_invoice(values, settings, item_code):
+def _make_purchase_invoice(values, settings, item_code, *, posting=None):
     payment = _payment_row(settings, values.payment_mode)
     supplier = _get_or_create_party("Supplier", values.seller_name, values.seller_phone)
+    posting_date = posting.date() if posting else nowdate()
     doc = frappe.get_doc(
         {
             "doctype": "Purchase Invoice",
             "company": settings.company,
             "supplier": supplier,
-            "posting_date": nowdate(),
-            "due_date": nowdate(),
+            "posting_date": posting_date,
+            "due_date": posting_date,
             "update_stock": 1,
             "disable_rounded_total": 1,
             "is_paid": 1,
             "mode_of_payment": payment.mode_of_payment,
             "cash_bank_account": payment.account,
             "bill_no": f"SRM-{values.imei}-{frappe.generate_hash(length=6)}",
-            "bill_date": nowdate(),
+            "bill_date": posting_date,
             "set_warehouse": settings.warehouse,
             "custom_from_mobile_app": 1,
             "items": [
@@ -395,6 +398,9 @@ def _make_purchase_invoice(values, settings, item_code):
             ],
         }
     )
+    if posting:
+        doc.set_posting_time = 1
+        doc.posting_time = posting.time()
     _apply_taxes(doc, "Purchase Taxes and Charges Template", settings.purchase_tax_template)
     doc.insert(ignore_permissions=True)
     doc.paid_amount = doc.rounded_total or doc.grand_total
@@ -404,19 +410,20 @@ def _make_purchase_invoice(values, settings, item_code):
     return doc
 
 
-def _make_sales_invoice(values, settings, item_code, imei):
+def _make_sales_invoice(values, settings, item_code, imei, *, posting=None):
     customer = _get_or_create_party("Customer", values.customer_name, values.customer_phone)
+    posting_date = posting.date() if posting else nowdate()
     has_credit = any(payment.mode == "Credit" for payment in values.payments)
     follow_up_date = (
-        add_days(nowdate(), settings.credit_follow_up_days or 30) if has_credit else None
+        add_days(posting_date, settings.credit_follow_up_days or 30) if has_credit else None
     )
     doc = frappe.get_doc(
         {
             "doctype": "Sales Invoice",
             "company": settings.company,
             "customer": customer,
-            "posting_date": nowdate(),
-            "due_date": follow_up_date or nowdate(),
+            "posting_date": posting_date,
+            "due_date": follow_up_date or posting_date,
             "update_stock": 1,
             "disable_rounded_total": 1,
             "set_warehouse": settings.warehouse,
@@ -445,6 +452,9 @@ def _make_sales_invoice(values, settings, item_code, imei):
             ],
         }
     )
+    if posting:
+        doc.set_posting_time = 1
+        doc.posting_time = posting.time()
     _apply_taxes(doc, "Sales Taxes and Charges Template", settings.sales_tax_template)
     doc.insert(ignore_permissions=True)
     doc.flags.ignore_permissions = True
@@ -465,7 +475,9 @@ def _make_sales_invoice(values, settings, item_code, imei):
             )
             entry.mode_of_payment = payment.mode_of_payment
             entry.reference_no = row.reference_no or f"SRM-{doc.name}-{row.idx}"
-            entry.reference_date = nowdate()
+            entry.reference_date = posting_date
+            if posting:
+                entry.posting_date = posting_date
             entry.insert(ignore_permissions=True)
             entry.flags.ignore_permissions = True
             entry.submit()
@@ -534,7 +546,7 @@ def _set_invoice_owner(doctype, name, user):
 
 
 def _add_movement(
-    imei, movement, item, party, party_phone, amount, cost, voucher_type, voucher_no
+    imei, movement, item, party, party_phone, amount, cost, voucher_type, voucher_no, *, posting=None
 ):
     frappe.flags.srm_api_write = True
     try:
@@ -548,7 +560,7 @@ def _add_movement(
                 "party_phone": party_phone,
                 "amount": amount,
                 "cost": cost,
-                "moved_on": now(),
+                "moved_on": posting or now(),
                 "voucher_type": voucher_type,
                 "voucher_no": voucher_no,
             }
