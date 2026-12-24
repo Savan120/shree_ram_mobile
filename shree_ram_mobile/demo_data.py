@@ -46,10 +46,7 @@ def _seed():
         frappe.throw("Demo IMEIs already exist. Use a fresh demo site to create another dataset.")
 
     settings = _settings()
-    required = {"Cash", "UPI", "Card", "Bank"}
-    missing = sorted(required - {row.mode for row in settings.payment_accounts if row.account})
-    if missing:
-        frappe.throw(f"Set demo payment accounts for {', '.join(missing)} in SRM Settings.")
+    _validate_payment_accounts(settings)
 
     dates = _purchase_dates()
     frappe.db.savepoint("srm_demo_data")
@@ -68,6 +65,36 @@ def _seed():
         raise
     return {**_preview(dates), "dry_run": False, "status": "created",
             "fiscal_years_created": created_years}
+
+
+def _validate_payment_accounts(settings):
+    modes = ("Cash", "UPI", "Card", "Bank")
+    mappings = {row.mode: row.account for row in settings.payment_accounts}
+    names = sorted({mappings[mode] for mode in modes if mappings.get(mode)})
+    accounts = {
+        row.name: row
+        for row in frappe.get_all(
+            "Account",
+            filters={"name": ["in", names]},
+            fields=["name", "company", "is_group", "disabled", "account_type"],
+        )
+    } if names else {}
+    problems = []
+    for mode in modes:
+        name = mappings.get(mode)
+        account = accounts.get(name)
+        if not account:
+            problems.append(f"{mode}: choose an account.")
+        elif account.is_group:
+            problems.append(f"{mode}: {name} is a group account.")
+        elif account.company != settings.company or account.disabled:
+            problems.append(f"{mode}: {name} must be active and belong to {settings.company}.")
+        elif account.account_type not in ("Bank", "Cash"):
+            problems.append(f"{mode}: {name} must have account type Bank or Cash.")
+    if problems:
+        frappe.throw("Correct these posting accounts in SRM Settings.<br>" + "<br>".join(
+            frappe.utils.escape_html(problem) for problem in problems
+        ))
 
 
 def _ensure_fiscal_years(dates, company, created_years):
