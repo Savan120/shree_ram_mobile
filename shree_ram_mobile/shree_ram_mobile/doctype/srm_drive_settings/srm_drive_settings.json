@@ -1,0 +1,83 @@
+{
+  "doctype": "DocType",
+  "name": "SRM Drive Settings",
+  "module": "Shree Ram Mobile",
+  "engine": "InnoDB",
+  "issingle": 1,
+  "fields": [
+    {
+      "fieldname": "refresh_token",
+      "fieldtype": "Password",
+      "label": "refresh token",
+      "read_only": 1,
+      "hidden": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "account",
+      "fieldtype": "Data",
+      "label": "account",
+      "read_only": 1
+    },
+    {
+      "fieldname": "folder_id",
+      "fieldtype": "Data",
+      "label": "folder id",
+      "read_only": 1
+    },
+    {
+      "fieldname": "enabled",
+      "fieldtype": "Check",
+      "label": "enabled",
+      "read_only": 1,
+      "default": "1"
+    },
+    {
+      "fieldname": "frequency",
+      "fieldtype": "Select",
+      "label": "frequency",
+      "read_only": 1,
+      "options": "daily\nweekly",
+      "default": "daily"
+    },
+    {
+      "fieldname": "backup_time",
+      "fieldtype": "Time",
+      "label": "backup time",
+      "read_only": 1,
+      "default": "02:00:00"
+    },
+    {
+      "fieldname": "keep",
+      "fieldtype": "Int",
+      "label": "keep",
+      "read_only": 1,
+      "default": "3"
+    },
+    {
+      "fieldname": "photos",
+      "fieldtype": "Check",
+      "label": "photos",
+      "read_only": 1,
+      "default": "1"
+    },
+    {
+      "fieldname": "last_error",
+      "fieldtype": "Small Text",
+      "label": "last error",
+      "read_only": 1
+    }
+  ],
+  "field_order": [
+    "refresh_token",
+    "account",
+    "folder_id",
+    "enabled",
+    "frequency",
+    "backup_time",
+    "keep",
+    "photos",
+    "last_error"
+  ],
+  "permissions": []
+}

@@ -19,4 +19,5 @@ doc_events = {
 
 scheduler_events = {
 	"daily": ["shree_ram_mobile.tasks.send_credit_follow_up_emails"],
+	"cron": {"*/15 * * * *": ["shree_ram_mobile.drive.schedule_backups"]},
 }

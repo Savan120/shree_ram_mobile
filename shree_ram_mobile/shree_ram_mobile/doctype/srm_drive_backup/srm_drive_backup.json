@@ -1,0 +1,99 @@
+{
+  "doctype": "DocType",
+  "name": "SRM Drive Backup",
+  "module": "Shree Ram Mobile",
+  "engine": "InnoDB",
+  "autoname": "hash",
+  "fields": [
+    {
+      "fieldname": "state",
+      "fieldtype": "Select",
+      "label": "state",
+      "read_only": 1,
+      "options": "queued\nrunning\ndone\nfailed"
+    },
+    {
+      "fieldname": "trigger",
+      "fieldtype": "Select",
+      "label": "trigger",
+      "read_only": 1,
+      "options": "manual\nauto"
+    },
+    {
+      "fieldname": "percent",
+      "fieldtype": "Int",
+      "label": "percent",
+      "read_only": 1
+    },
+    {
+      "fieldname": "step",
+      "fieldtype": "Data",
+      "label": "step",
+      "read_only": 1
+    },
+    {
+      "fieldname": "started_on",
+      "fieldtype": "Datetime",
+      "label": "started on",
+      "read_only": 1
+    },
+    {
+      "fieldname": "finished_on",
+      "fieldtype": "Datetime",
+      "label": "finished on",
+      "read_only": 1
+    },
+    {
+      "fieldname": "size",
+      "fieldtype": "Float",
+      "label": "size",
+      "read_only": 1
+    },
+    {
+      "fieldname": "file_id",
+      "fieldtype": "Data",
+      "label": "file id",
+      "read_only": 1
+    },
+    {
+      "fieldname": "format",
+      "fieldtype": "Select",
+      "label": "format",
+      "read_only": 1,
+      "options": "zip\nxlsx"
+    },
+    {
+      "fieldname": "error",
+      "fieldtype": "Small Text",
+      "label": "error",
+      "read_only": 1
+    },
+    {
+      "fieldname": "deleted",
+      "fieldtype": "Check",
+      "label": "deleted",
+      "read_only": 1
+    },
+    {
+      "fieldname": "folder_id",
+      "fieldtype": "Data",
+      "label": "folder id",
+      "read_only": 1
+    }
+  ],
+  "field_order": [
+    "state",
+    "trigger",
+    "percent",
+    "step",
+    "started_on",
+    "finished_on",
+    "size",
+    "file_id",
+    "format",
+    "error",
+    "deleted",
+    "folder_id"
+  ],
+  "permissions": []
+}

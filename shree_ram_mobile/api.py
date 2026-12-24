@@ -13,11 +13,15 @@ PAGE_SIZE = 40
 @frappe.whitelist()
 def boot():
     frappe.only_for(("Phone Shop Owner", "Phone Shop Staff", "System Manager"))
+    owner = is_owner()
+    features = ["customer_photo"] if frappe.get_meta("Serial No").has_field("custom_customer_photo") else []
+    if owner and frappe.db.exists("DocType", "SRM Drive Settings") and frappe.db.exists("DocType", "SRM Drive Backup"):
+        features.append("drive_backup")
     return {
         "user": frappe.session.user,
         "full_name": frappe.utils.get_fullname(),
-        "owner": is_owner(),
-        "features": ["customer_photo"] if frappe.get_meta("Serial No").has_field("custom_customer_photo") else [],
+        "owner": owner,
+        "features": features,
     }
 
 

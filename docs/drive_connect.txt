@@ -1,17 +1,57 @@
-Step 1: Set up Google once
-Open console.cloud.google.com, create a project and turn on Google Drive API.
-Fill in the OAuth consent screen and publish it as In production. If you leave it on "Testing", Google disconnects after 7 days.
-Create an OAuth client ID of type Web application, with this redirect address:
-https://shreerammobile.duckdns.org/api/method/shree_ram_mobile.drive.callback
-In ERPNext, open Google Settings and paste in the Client ID and Client Secret. Don't send the secret in any chat.
+Shree Ram Mobile Google Drive backup
 
+Deploy the app update. From the bench root, run:
 
-Step 2: Connect in the app
-Close the app fully and open it again.
-Go to More > Drive backup > Connect Google Drive and choose your Google account.
-Press Back up now and check that the files appear in your Drive.
+  bench --site shreerammobile.com backup --with-files
+  bench --site shreerammobile.com migrate
+  bench --site shreerammobile.com set-config host_name https://shreerammobile.duckdns.org
+  bench --site shreerammobile.com enable-scheduler
+  sudo supervisorctl restart all
 
+Keep the pre-upgrade backup in restricted storage. Check that a long worker is running.
+Confirm GnuPG is installed before enabling ZIP backups.
 
-bench --site shreerammobile.com execute shree_ram_mobile.demo_data.seed --kwargs '{"confirm_site": "shreerammobile.com"}'
+In standard Google Settings, set the OAuth Web client ID and Client Secret.
+Keep Drive API enabled and keep the OAuth app published. Register this redirect URI:
 
+  https://shreerammobile.duckdns.org/api/method/shree_ram_mobile.drive.callback
 
+The app requests only https://www.googleapis.com/auth/drive.file.
+Keep the secret in Google Settings. Keep the registered URI and site host_name in sync.
+
+For ZIP backups, confirm that the site belongs to a single business.
+Set srm_drive_allow_site_backup to JSON true in the private site_config.json.
+Set srm_drive_archive_passphrase to a random passphrase of at least 24 characters.
+Store a recovery copy of the passphrase separately. Do not paste it into chat or shell history.
+ZIP backups include the database and site configuration. The photos option also includes both file archives.
+The worker encrypts the entire ZIP with GnuPG before uploading it.
+
+Sign in as the shop owner and reopen the Android app.
+Go to More > Drive backup > Connect Google Drive. Choose the backup Google account.
+Return to the app and press Back up now. Wait for Done and open the file in Google Drive.
+The Google account needs access to the file when you open or download it.
+Automatic ZIP backups check every 15 minutes in site time. Weekly backups run on Sunday.
+A failed scheduled run can retry after one hour, up to three attempts that day.
+Retention removes excess verified uploads from the current connection after a successful backup.
+
+API paths use /api/method/shree_ram_mobile.drive.<method>. Authenticated JSON replies use Frappe's message envelope.
+
+  GET or POST status() -> configured, connected, account, folder, error, settings, running, last, history
+  POST connect_start() -> {"url": "<Google authorization URL>"}
+  GET callback(state, code, error) -> plain text result. Public endpoint with one-time state.
+  POST settings_save(on, frequency, time, keep, photos) -> saved settings
+  POST backup_now(format="zip") -> {"backup": "<run name>"}
+  GET or POST list_backups() -> {"history": [...]}
+  GET or POST download_backup(backup) -> {"url": "<private Google Drive link>"}
+  POST disconnect() -> {"ok": true}
+
+All methods except callback require Phone Shop Owner or System Manager.
+Use format="xlsx" for the existing IMEI movement report. This workbook does not support restoration.
+Use format="zip" for the encrypted site archive. Download the .zip.gpg file from Drive.
+On an isolated recovery server, run gpg --output srm-site.zip --decrypt FILE.zip.gpg.
+Extract the ZIP. Restore the database and any file archives through bench restore.
+Recover the original Frappe encryption key from the included configuration.
+Keep the destination database credentials and host settings specific to the recovery server.
+
+The Android source was unavailable. Endpoint names and status fields follow the supplied task brief.
+The installed APK, live OAuth flow, real Drive upload, and recovery restore require a live acceptance check.
