@@ -24,17 +24,18 @@ CASES = ("Available", "Cash", "UPI", "Card", "Finance", "Credit", "Split", "Buy-
 MONTHS = 24
 
 
-def seed(dry_run=False):
-    """Preview the plan without writes, or create it on an isolated site."""
+def seed(dry_run=False, confirm_site=None):
+    """Preview the plan, or create it on a demo or explicitly confirmed site."""
     if dry_run is True:
         return _preview(_purchase_dates())
 
     site = frappe.local.site
-    if site == "shreerammobile.com" or not (
+    is_demo_site = (
         site == "testing" or site.startswith(("demo-", "test-")) and site.endswith(".localhost")
-    ):
-        frappe.throw("Run this command on testing or a dedicated demo or test localhost site.")
-    with frappe.cache.lock("srm-demo-data", timeout=1800, blocking_timeout=1):
+    )
+    if not is_demo_site and confirm_site != site:
+        frappe.throw(f"To create demo transactions on {site}, pass confirm_site with the exact site name.")
+    with frappe.cache.lock(f"srm-demo-data:{site}", timeout=1800, blocking_timeout=1):
         return _seed()
 
 
