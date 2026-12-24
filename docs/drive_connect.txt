@@ -10,3 +10,7 @@ Step 2: Connect in the app
 Close the app fully and open it again.
 Go to More > Drive backup > Connect Google Drive and choose your Google account.
 Press Back up now and check that the files appear in your Drive.
+
+
+bench --site testing execute shree_ram_mobile.demo_data.seed --kwargs '{"dry_run": True}'
+bench --site testing execute shree_ram_mobile.demo_data.seed
