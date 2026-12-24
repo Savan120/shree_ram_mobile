@@ -25,17 +25,20 @@ MONTHS = 24
 
 
 def seed(dry_run=False):
-    """Create one atomic dataset. Dry run submits and then rolls back the documents."""
+    """Preview the plan without writes, or create it on an isolated site."""
+    if dry_run is True:
+        return _preview(_purchase_dates())
+
     site = frappe.local.site
     if site == "shreerammobile.com" or not (
         site == "testing" or site.startswith(("demo-", "test-")) and site.endswith(".localhost")
     ):
         frappe.throw("Run this command on testing or a dedicated demo or test localhost site.")
     with frappe.cache.lock("srm-demo-data", timeout=1800, blocking_timeout=1):
-        return _seed(dry_run)
+        return _seed()
 
 
-def _seed(dry_run):
+def _seed():
     imeis = [_imei(index) for index in range(MONTHS * 2)]
     existing = frappe.get_all("Serial No", filters={"name": ["in", imeis]}, pluck="name")
     if existing:
@@ -47,13 +50,11 @@ def _seed(dry_run):
     if missing:
         frappe.throw(f"Set demo payment accounts for {', '.join(missing)} in SRM Settings.")
 
-    anchor = getdate(add_days(getdate(), -8))
-    dates = [getdate(add_months(anchor, offset)) for offset in range(1 - MONTHS, 1)]
+    dates = _purchase_dates()
     for date in dates:
         get_fiscal_year(date, company=settings.company)
         get_fiscal_year(add_days(date, 6), company=settings.company)
 
-    counts = dict.fromkeys(CASES, 0)
     frappe.db.savepoint("srm_demo_data")
     try:
         with erpnext_access() as user:
@@ -61,14 +62,29 @@ def _seed(dry_run):
                 for index in range(month * 2, month * 2 + 2):
                     case = CASES[index % len(CASES)]
                     _create_device(index, imeis[index], date, case, user)
-                    counts[case] += 1
     except Exception:
         frappe.db.rollback(save_point="srm_demo_data")
         raise
-    if dry_run:
-        frappe.db.rollback(save_point="srm_demo_data")
-    return {"dry_run": dry_run, "devices": len(imeis), "first_purchase": str(dates[0]),
-            "last_purchase": str(dates[-1]), "scenarios": counts}
+    return {**_preview(dates), "dry_run": False, "status": "created"}
+
+
+def _purchase_dates():
+    anchor = getdate(add_days(getdate(), -8))
+    return [getdate(add_months(anchor, offset)) for offset in range(1 - MONTHS, 1)]
+
+
+def _preview(dates):
+    counts = dict.fromkeys(CASES, 0)
+    for index in range(len(dates) * 2):
+        counts[CASES[index % len(CASES)]] += 1
+    return {
+        "dry_run": True,
+        "status": "preview",
+        "devices": sum(counts.values()),
+        "first_purchase": str(dates[0]),
+        "last_purchase": str(dates[-1]),
+        "scenarios": counts,
+    }
 
 
 def _create_device(index, imei, date, case, user):
