@@ -17,8 +17,20 @@ IGNORED_WORDS = {"apple", "5g", "4g", "phone", "smartphone", "gb"}
 def save_phone_photo(data_url, imei):
     if not data_url:
         return None
+    return _save_jpeg(_decode_photo(data_url), f"phone-{imei}.jpg")
+
+
+def prepare_customer_photo(data_url):
+    if not data_url:
+        return None
+    return _jpeg_content(_decode_photo(data_url, "jpeg"), 1000, required_format="JPEG")
+
+
+def _decode_photo(data_url, formats="jpeg|jpg|png|webp"):
+    if not isinstance(data_url, str) or len(data_url) > 4 * ((MAX_BYTES + 2) // 3) + 32:
+        frappe.throw("The photo is not valid or is too large.")
     match = re.fullmatch(
-        r"data:image/(?:jpeg|jpg|png|webp);base64,(.+)", str(data_url), re.I | re.S
+        rf"data:image/(?:{formats});base64,(.+)", data_url, re.I | re.S
     )
     if not match:
         frappe.throw("Phone photo is not valid.")
@@ -26,7 +38,7 @@ def save_phone_photo(data_url, imei):
         content = base64.b64decode(match.group(1), validate=True)
     except ValueError, TypeError:
         frappe.throw("Phone photo is not valid.")
-    return _save_jpeg(content, f"phone-{imei}.jpg")
+    return content
 
 
 def save_model_image(url, item_code):
@@ -171,15 +183,22 @@ def _read_limited(response):
 
 
 def _save_jpeg(content, filename):
+    return save_file(filename, _jpeg_content(content, 900), None, None, is_private=0).file_url
+
+
+def _jpeg_content(content, longest_side, required_format=None):
     if len(content) > MAX_BYTES:
         frappe.throw("The photo is too large.")
     try:
         with Image.open(io.BytesIO(content)) as source:
+            if source.width * source.height > 25_000_000:
+                frappe.throw("The photo is too large.")
+            if required_format and source.format != required_format:
+                frappe.throw("Customer photo must be a JPEG.")
             image = ImageOps.exif_transpose(source).convert("RGB")
-            image.thumbnail((900, 900), Image.Resampling.LANCZOS)
+            image.thumbnail((longest_side, longest_side), Image.Resampling.LANCZOS)
             output = io.BytesIO()
             image.save(output, format="JPEG", quality=86, optimize=True)
-    except OSError, ValueError:
+    except (OSError, ValueError, Image.DecompressionBombError):
         frappe.throw("The photo is not valid.")
-    file_doc = save_file(filename, output.getvalue(), None, None, is_private=0)
-    return file_doc.file_url
+    return output.getvalue()

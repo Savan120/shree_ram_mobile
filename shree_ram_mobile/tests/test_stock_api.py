@@ -228,6 +228,111 @@ class TestStockAPI(IntegrationTestCase):
 			self.assertFalse(frappe.db.exists("Custom Field", {"dt": "Sales Invoice", "fieldname": fieldname}))
 		self.assertIsNone(frappe.get_single("SRM Settings").purchase_tax_template)
 
+	def test_tax_template_is_applied_inside_the_price(self):
+		company = self.settings.company
+		parent = frappe.db.get_value(
+			"Account", {"company": company, "root_type": "Liability", "is_group": 1, "parent_account": ["is", "set"]}
+		)
+		account = frappe.get_doc(
+			{"doctype": "Account", "account_name": "SRM Test GST", "parent_account": parent, "company": company, "account_type": "Tax"}
+		).insert().name
+		self.settings.sales_tax_template = frappe.get_doc(
+			{
+				"doctype": "Sales Taxes and Charges Template", "title": "SRM Test 18", "company": company,
+				"taxes": [{"charge_type": "On Net Total", "account_head": account, "rate": 18, "description": "GST"}],
+			}
+		).insert().name
+		self.settings.save()
+		data = self._in_data(20)
+		stock_in_phone(data)
+		stock_out_phone(self._out_data(data["imei"], 11800, "Cash"))
+		invoice = self._sale(data["imei"])
+		self.assertEqual((invoice.grand_total, invoice.net_total, invoice.outstanding_amount), (11800, 10000, 0))
+		self.assertEqual(invoice.total_taxes_and_charges, 1800)
+		self.settings.reload()
+		self.settings.sales_tax_template = None
+		self.settings.save()
+
+	def test_paise_are_not_left_pending(self):
+		data = self._in_data(21, purchase_price=7999.4)
+		stock_in_phone(data)
+		stock_out_phone(self._out_data(data["imei"], 10499.5, "Cash"))
+		self.assertEqual(self._sale(data["imei"]).outstanding_amount, 0)
+
+	def test_buyback_ignores_capital_letters_but_not_another_model(self):
+		data = self._in_data(22)
+		stock_in_phone(data)
+		stock_out_phone(self._out_data(data["imei"], 11000, "Cash"))
+		with self.assertRaisesRegex(frappe.ValidationError, data["model"]):
+			stock_in_phone({**data, "model": "Another Phone"})
+		stock_in_phone({**data, "model": data["model"].lower()})
+		self.assertEqual(api.lookup(data["imei"])["phone"]["status"], "In Stock")
+
+	def test_cancelled_purchase_is_not_shown_as_sold(self):
+		data = self._in_data(23)
+		stock_in_phone(data)
+		name = frappe.db.get_value("Serial No", data["imei"], "custom_purchase_invoice")
+		frappe.get_doc("Purchase Invoice", name).cancel()
+		self.assertIsNone(api.lookup(data["imei"])["phone"])
+		stock_in_phone(data)
+		self.assertEqual(api.lookup(data["imei"])["phone"]["status"], "In Stock")
+
+	def test_sold_list_sorts_by_sold_price(self):
+		for seed, asked, sold in ((24, 90000, 9000), (25, 10000, 95000)):
+			data = {**self._in_data(seed), "selling_price": asked}
+			stock_in_phone(data)
+			stock_out_phone(self._out_data(data["imei"], sold, "Cash"))
+		prices = [row["sold_price"] for row in api.phones(status="Sold", sort="high")["rows"]]
+		self.assertEqual(prices, sorted(prices, reverse=True))
+
+	def test_phone_and_movement_page_limits(self):
+		for seed in (26, 27):
+			stock_in_phone(self._in_data(seed))
+
+		phones = api.phones(search="SRM Test Phone", limit=500)
+		self.assertGreaterEqual(len(phones["rows"]), 2)
+		for endpoint, kwargs in ((api.phones, {"search": "SRM Test Phone"}), (api.movements, {})):
+			first = endpoint(limit=0, **kwargs)
+			second = endpoint(start=1, limit=1, **kwargs)
+			combined = endpoint(limit=2, **kwargs)
+			self.assertTrue(first["more"])
+			self.assertEqual(len(first["rows"]), 1)
+			self.assertEqual(first["rows"] + second["rows"], combined["rows"])
+
+	def test_customer_photo_is_private_and_survives_buyback_on_invoice(self):
+		from base64 import b64encode
+		from io import BytesIO
+		from PIL import Image
+
+		image = BytesIO()
+		Image.new("RGB", (1200, 600), "blue").save(image, format="JPEG")
+		data = self._in_data(28)
+		stock_in_phone(data)
+		sale = self._out_data(data["imei"], 11000, "Cash")
+		with self.assertRaises(frappe.ValidationError):
+			stock_out_phone({**sale, "customer_photo": "invalid"})
+		self.assertEqual(api.lookup(data["imei"])["phone"]["status"], "In Stock")
+		stock_out_phone({**sale, "customer_photo": "data:image/jpeg;base64," + b64encode(image.getvalue()).decode()})
+		invoice = self._sale(data["imei"])
+		url = invoice.custom_srm_customer_photo
+		self.assertTrue(url.startswith("/private/files/"))
+		self.assertTrue(frappe.db.exists("File", {"file_url": url, "is_private": 1, "attached_to_name": invoice.name}))
+		self.assertTrue(api.lookup(data["imei"])["phone"]["has_customer_photo"])
+		self._make_user("srm-photo-other@example.com", None)
+		try:
+			for user in ("Guest", "srm-photo-other@example.com"):
+				frappe.set_user(user)
+				with self.assertRaises(frappe.PermissionError):
+					api.customer_photo(data["imei"])
+		finally:
+			frappe.set_user("Administrator")
+		stock_in_phone(data)
+		self.assertFalse(api.lookup(data["imei"])["phone"]["has_customer_photo"])
+		self.assertEqual(invoice.reload().custom_srm_customer_photo, url)
+
+	def _sale(self, imei):
+		return frappe.get_doc("Sales Invoice", frappe.db.get_value("Serial No", imei, "custom_sales_invoice"))
+
 	def _in_data(self, seed, purchase_price=8000):
 		return {
 			"imei": _imei(seed), "imei2": "", "model": f"SRM Test Phone {seed}", "brand": "SRM Test",

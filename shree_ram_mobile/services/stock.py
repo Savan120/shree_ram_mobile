@@ -4,9 +4,11 @@ from urllib.parse import urlparse
 
 import frappe
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+from erpnext.controllers.accounts_controller import get_taxes_and_charges
 from frappe.utils import add_days, flt, now, nowdate
+from frappe.utils.file_manager import save_file
 
-from shree_ram_mobile.services.images import IMAGE_HOSTS, save_model_image, save_phone_photo
+from shree_ram_mobile.services.images import IMAGE_HOSTS, prepare_customer_photo, save_model_image, save_phone_photo
 from shree_ram_mobile.utils import bounded_int, clean_imei, clean_text, positive_amount
 
 IN_FIELDS = {
@@ -16,6 +18,7 @@ IN_FIELDS = {
     "custom_purchase_invoice": "",
 }
 OUT_FIELDS = {
+    "custom_customer_photo": "",
     "custom_sold_price": 0,
     "custom_customer_name": "",
     "custom_customer_phone": "",
@@ -97,6 +100,7 @@ def stock_out_phone(data):
 
 def _stock_out(data, user):
     values = _validate_stock_out(data)
+    photo_content = prepare_customer_photo(values.customer_photo)
     settings = _settings()
     serial_name = _find_serial(values.imei)
     if not serial_name:
@@ -111,6 +115,14 @@ def _stock_out(data, user):
         frappe.throw("This phone is already sold.")
     serial = locked[0]
     invoice = _make_sales_invoice(values, settings, serial.item_code, serial.name)
+    photo_url = ""
+    if photo_content:
+        photo_url = save_file(
+            f"customer-{frappe.generate_hash(length=24)}.jpg",
+            photo_content, "Sales Invoice", invoice.name, is_private=1,
+            df="custom_srm_customer_photo",
+        ).file_url
+        frappe.db.set_value("Sales Invoice", invoice.name, "custom_srm_customer_photo", photo_url)
     _set_invoice_owner("Sales Invoice", invoice.name, user)
     frappe.db.set_value(
         "Serial No",
@@ -119,6 +131,7 @@ def _stock_out(data, user):
             "custom_sold_price": values.sold_price,
             "custom_customer_name": values.customer_name,
             "custom_customer_phone": values.customer_phone,
+            "custom_customer_photo": photo_url,
             "custom_payment_mode": values.payment_mode,
             "custom_out_date": nowdate(),
             "custom_sales_invoice": invoice.name,
@@ -277,8 +290,10 @@ def _validate_imei_availability(imei, imei2, model):
     ).run(as_dict=True)
     for serial in conflicts:
         if serial.name == imei:
-            if serial.item_code != model:
-                frappe.throw("This IMEI was previously used for another phone model.")
+            if serial.item_code.casefold() != model.casefold():
+                frappe.throw(
+                    f"This IMEI was saved earlier as {serial.item_code}. Use the same model name."
+                )
             if serial.status == "Active" and serial.warehouse:
                 frappe.throw("This IMEI is already in stock.")
         else:
@@ -334,6 +349,21 @@ def _payment_row(settings, mode):
     return row
 
 
+def _apply_taxes(doc, template_doctype, template):
+    """Add the tax rows of the template, as part of the price typed in the app.
+
+    ERPNext does not copy the rows by itself for invoices made in code. The price in the
+    app is what the customer pays, so the tax is taken out of it and not added on top.
+    """
+    if not template:
+        return
+    doc.taxes_and_charges = template
+    for row in get_taxes_and_charges(template_doctype, template):
+        if row.get("charge_type") == "Actual":
+            frappe.throw("The tax template in SRM Settings cannot have a fixed amount row.")
+        doc.append("taxes", {**row, "included_in_print_rate": 1})
+
+
 def _make_purchase_invoice(values, settings, item_code):
     payment = _payment_row(settings, values.payment_mode)
     supplier = _get_or_create_party("Supplier", values.seller_name, values.seller_phone)
@@ -345,6 +375,7 @@ def _make_purchase_invoice(values, settings, item_code):
             "posting_date": nowdate(),
             "due_date": nowdate(),
             "update_stock": 1,
+            "disable_rounded_total": 1,
             "is_paid": 1,
             "mode_of_payment": payment.mode_of_payment,
             "cash_bank_account": payment.account,
@@ -364,8 +395,7 @@ def _make_purchase_invoice(values, settings, item_code):
             ],
         }
     )
-    if settings.purchase_tax_template:
-        doc.taxes_and_charges = settings.purchase_tax_template
+    _apply_taxes(doc, "Purchase Taxes and Charges Template", settings.purchase_tax_template)
     doc.insert(ignore_permissions=True)
     doc.paid_amount = doc.rounded_total or doc.grand_total
     doc.save(ignore_permissions=True)
@@ -388,6 +418,7 @@ def _make_sales_invoice(values, settings, item_code, imei):
             "posting_date": nowdate(),
             "due_date": follow_up_date or nowdate(),
             "update_stock": 1,
+            "disable_rounded_total": 1,
             "set_warehouse": settings.warehouse,
             "custom_from_mobile_app": 1,
             "custom_srm_proof_type": values.proof_type,
@@ -414,8 +445,7 @@ def _make_sales_invoice(values, settings, item_code, imei):
             ],
         }
     )
-    if settings.sales_tax_template:
-        doc.taxes_and_charges = settings.sales_tax_template
+    _apply_taxes(doc, "Sales Taxes and Charges Template", settings.sales_tax_template)
     doc.insert(ignore_permissions=True)
     doc.flags.ignore_permissions = True
     doc.submit()

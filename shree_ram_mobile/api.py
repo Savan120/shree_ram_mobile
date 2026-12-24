@@ -17,6 +17,7 @@ def boot():
         "user": frappe.session.user,
         "full_name": frappe.utils.get_fullname(),
         "owner": is_owner(),
+        "features": ["customer_photo"] if frappe.get_meta("Serial No").has_field("custom_customer_photo") else [],
     }
 
 
@@ -99,16 +100,18 @@ def phones(
     status: str = "In Stock",
     sort: str = "new",
     start: int = 0,
+    limit: int = PAGE_SIZE,
 ):
     frappe.only_for(("Phone Shop Owner", "Phone Shop Staff", "System Manager"))
     search = clean_text(search, "Search")
     brand = clean_text(brand, "Brand")
     status = status if status in ("In Stock", "Sold") else "In Stock"
     start = max(int(start or 0), 0)
-    rows = _phone_query(search, brand, status, sort, start).run(as_dict=True)
+    limit = max(1, min(500, limit))
+    rows = _phone_query(search, brand, status, sort, start, limit).run(as_dict=True)
     return {
-        "rows": [_phone_object(row) for row in rows[:PAGE_SIZE]],
-        "more": len(rows) > PAGE_SIZE,
+        "rows": [_phone_object(row) for row in rows[:limit]],
+        "more": len(rows) > limit,
     }
 
 
@@ -122,7 +125,8 @@ def lookup(imei: str):
     if not serial_name:
         return {"phone": None}
     rows = _phone_query_by_name(serial_name).run(as_dict=True)
-    if not rows:
+    # A phone whose purchase was cancelled is neither in stock nor sold, so it can be added again.
+    if not rows or not (rows[0].status == "Delivered" or (rows[0].status == "Active" and rows[0].warehouse)):
         return {"phone": None}
     history = frappe.get_all(
         "SRM Phone Movement",
@@ -138,9 +142,10 @@ def lookup(imei: str):
 
 
 @frappe.whitelist()
-def movements(start: int = 0):
+def movements(start: int = 0, limit: int = PAGE_SIZE):
     frappe.only_for(("Phone Shop Owner", "Phone Shop Staff", "System Manager"))
     start = max(int(start or 0), 0)
+    limit = max(1, min(500, limit))
     movement = frappe.qb.DocType("SRM Phone Movement")
     item = frappe.qb.DocType("Item")
     rows = (
@@ -158,12 +163,13 @@ def movements(start: int = 0):
         )
         .where(movement.cancelled == 0)
         .orderby(movement.moved_on, order=Order.desc)
-        .limit(PAGE_SIZE + 1)
+        .orderby(movement.name)
+        .limit(limit + 1)
         .offset(start)
     ).run(as_dict=True)
     return {
-        "rows": [_movement_object(row) for row in rows[:PAGE_SIZE]],
-        "more": len(rows) > PAGE_SIZE,
+        "rows": [_movement_object(row) for row in rows[:limit]],
+        "more": len(rows) > limit,
     }
 
 
@@ -181,6 +187,32 @@ def model_images(model: str):
     return search_model_images(model)
 
 
+@frappe.whitelist(methods=["GET"])
+def customer_photo(imei: str, v: str = ""):
+    frappe.only_for(("Phone Shop Owner", "Phone Shop Staff", "System Manager"))
+    phone = lookup(imei)["phone"]
+    photo = phone and frappe.db.get_value("Serial No", phone["imei"], "custom_customer_photo")
+    file_name = photo and frappe.db.get_value(
+        "File",
+        {
+            "file_url": photo,
+            "is_private": 1,
+            "attached_to_doctype": "Sales Invoice",
+            "attached_to_name": phone["sales_invoice"],
+        },
+        "name",
+    )
+    if not file_name:
+        frappe.throw("Customer photo not found.", frappe.DoesNotExistError)
+    frappe.local.response.update(
+        filename="customer.jpg",
+        filecontent=frappe.get_doc("File", file_name).get_content(),
+        type="download",
+        display_content_as="inline",
+    )
+    frappe.local.response_headers["Cache-Control"] = "private, max-age=86400"
+
+
 @frappe.whitelist(methods=["POST"])
 def stock_in(data: dict | str):
     frappe.only_for(("Phone Shop Owner", "Phone Shop Staff", "System Manager"))
@@ -195,7 +227,7 @@ def stock_out(data: dict | str):
     return _phone_object(_phone_query_by_name(serial_name).run(as_dict=True)[0])
 
 
-def _phone_query(search, brand, status, sort, start):
+def _phone_query(search, brand, status, sort, start, limit):
     serial, item, query = _base_phone_query()
     condition = item.custom_is_used_phone == 1
     if status == "In Stock":
@@ -218,14 +250,14 @@ def _phone_query(search, brand, status, sort, start):
             | serial.custom_customer_name.like(like)
             | serial.custom_customer_phone.like(like)
         )
-    order_field = (
-        serial.custom_selling_price if sort in ("low", "high") else serial.modified
-    )
+    price = serial.custom_sold_price if status == "Sold" else serial.custom_selling_price
+    order_field = price if sort in ("low", "high") else serial.modified
     order = Order.asc if sort == "low" else Order.desc
     return (
         query.where(condition)
         .orderby(order_field, order=order)
-        .limit(PAGE_SIZE + 1)
+        .orderby(serial.name)
+        .limit(limit + 1)
         .offset(start)
     )
 
@@ -261,6 +293,7 @@ def _base_phone_query():
         serial.custom_sold_price.as_("sold_price"),
         serial.custom_customer_name.as_("customer_name"),
         serial.custom_customer_phone.as_("customer_phone"),
+        serial.custom_customer_photo.as_("customer_photo_url"),
         serial.custom_payment_mode.as_("payment_mode"),
         serial.custom_sales_invoice.as_("sales_invoice"),
         serial.custom_phone_notes.as_("notes"),
@@ -281,6 +314,7 @@ def _base_phone_query():
 
 def _phone_object(row):
     phone = frappe._dict(row)
+    phone.has_customer_photo = bool(phone.pop("customer_photo_url", None))
     phone.status = (
         "In Stock" if phone.status == "Active" and phone.warehouse else "Sold"
     )
