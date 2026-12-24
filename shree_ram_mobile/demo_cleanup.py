@@ -55,7 +55,7 @@ def _clear_demo_payment_links(invoice, payments):
             frappe.db.set_value("SRM Sale Payment", row.name, "payment_entry", None)
 
 
-def _build_plan():
+def _build_plan(include_cancelled=False):
     company = _settings().company
     imeis = _demo_imeis()
     movements = frappe.get_all(
@@ -78,7 +78,13 @@ def _build_plan():
         _validate_invoice(invoice, row, company)
         invoices.add(key)
         if invoice.docstatus == 1:
+            if include_cancelled:
+                frappe.throw(f"Cancel demo invoice {invoice.name} before purging.")
             plan.append((invoice, _linked_payments(invoice)))
+        elif include_cancelled:
+            if invoice.docstatus != 2:
+                frappe.throw(f"Demo invoice {invoice.name} must be cancelled before purging.")
+            plan.append((invoice, []))
     _check_other_stock_documents(imeis, invoices)
     return plan
 
