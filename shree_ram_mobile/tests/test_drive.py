@@ -1,4 +1,5 @@
 from contextlib import nullcontext
+from datetime import datetime
 from pathlib import Path
 import shutil
 import subprocess
@@ -92,6 +93,20 @@ class TestDrive(TestCase):
         self.assertTrue(drive_oauth.expired(RefreshError("revoked", {"error": "invalid_grant"})))
         self.assertFalse(drive_oauth.expired(RefreshError("temporarily unavailable")))
 
+    def test_creates_dated_folder_under_existing_backup_root(self):
+        remote = Mock()
+        files = remote.files()
+        files.get().execute.return_value = {"name": "Shree Ram Mobile backup"}
+        files.create().execute.return_value = {"id": "dated"}
+        files.reset_mock()
+        self.assertEqual(
+            drive_backup._create_run_folder(remote, "root", "run", datetime(2026, 12, 25, 2)),
+            "dated",
+        )
+        files.update.assert_called_once_with(fileId="root", body={"name": drive_oauth.FOLDER}, fields="id")
+        self.assertEqual(files.create.call_args.kwargs["body"]["parents"], ["root"])
+        self.assertEqual(files.create.call_args.kwargs["body"]["name"], "2026-12-25 02-00-00 - run")
+
     def test_resumable_upload_checks_remote_checksum(self):
         remote = Mock()
         remote.files().create().next_chunk.return_value = (SimpleNamespace(progress=lambda: .5), {"id": "file"})
@@ -131,6 +146,8 @@ class TestDrive(TestCase):
             drive_backup, "_build", side_effect=build
         ), patch.object(drive_oauth, "refresh_token", return_value="refresh"), patch.object(
             drive_oauth, "client_for_token", return_value=nullcontext(Mock())
+        ), patch.object(drive_backup, "now_datetime", return_value=datetime(2026, 12, 25)), patch.object(
+            drive_backup, "_create_run_folder", return_value="dated"
         ), patch.object(drive_backup, "_upload", side_effect=ValueError("Mismatch")), patch.object(
             drive_backup, "_prune"
         ) as prune, patch.object(drive_backup, "_progress") as progress:

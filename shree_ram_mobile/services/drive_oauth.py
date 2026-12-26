@@ -19,7 +19,7 @@ OWNER_ROLES = ("Phone Shop Owner", "System Manager")
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
-FOLDER = "Shree Ram Mobile backup"
+FOLDER = "Shree Ram Mobile Backup"
 EXPIRED = "Google Drive access has ended. Connect it again."
 
 

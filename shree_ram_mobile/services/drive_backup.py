@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_STORED, ZipFile
 
 import frappe
-from frappe.utils import now
+from frappe.utils import now, now_datetime
 from frappe.utils.backups import new_backup
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
@@ -50,7 +50,8 @@ def run_backup(name):
             target = _build(Path(directory), row, company, settings.photos)
             _progress(name, percent=45, step="Uploading backup")
             with oauth.client_for_token(oauth.refresh_token()) as drive:
-                uploaded = _upload(drive, target, row.folder_id, name)
+                dated_folder = _create_run_folder(drive, row.folder_id, name, now_datetime())
+                uploaded = _upload(drive, target, dated_folder, name)
                 _progress(name, state="done", percent=100, step="Complete", finished_on=now(),
                           size=target.stat().st_size, file_id=uploaded["id"])
                 _prune(drive, row.folder_id, settings.keep)
@@ -108,6 +109,21 @@ def _movement_rows():
         if len(batch) < 1000:
             return
         last = batch[-1].name
+
+
+def _create_run_folder(drive, root_id, run, started_on):
+    files = drive.files()
+    root = files.get(fileId=root_id, fields="name").execute(num_retries=2)
+    if root["name"] != oauth.FOLDER:
+        files.update(fileId=root_id, body={"name": oauth.FOLDER}, fields="id").execute(num_retries=2)
+    return files.create(
+        body={
+            "name": f"{started_on:%Y-%m-%d %H-%M-%S} - {run}",
+            "mimeType": "application/vnd.google-apps.folder",
+            "parents": [root_id],
+        },
+        fields="id",
+    ).execute()["id"]
 
 
 def _upload(drive, path, folder, run):
